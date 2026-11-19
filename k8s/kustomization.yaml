@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - base.yaml
+  - chroma.yaml
+  - siem-server.yaml
+  - dashboard.yaml
+# Placeholders in the manifests ("socpilot-app", "socpilot-web") are replaced here.
+# The release workflow runs `kustomize edit set image`; for a manual first deploy see docs/deployment.md.
+images:
+  - name: socpilot-app
+    newName: socpilot-app
+    newTag: local
+  - name: socpilot-web
+    newName: socpilot-web
+    newTag: local

@@ -16,3 +16,14 @@ reports/
 # Test files
 my_alert.txt
 raw_alert.txt
+
+# Terraform
+terraform/.terraform/
+terraform/*.tfstate*
+terraform/terraform.tfvars
+terraform/crash.log
+
+# Misc
+tests/_reports/
+.pytest_cache/
+.ruff_cache/

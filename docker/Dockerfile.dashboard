@@ -1,0 +1,23 @@
+# syntax=docker/dockerfile:1
+# SOCPilot "web" image: dashboard API + product website + agent download.
+# Intentionally tiny (no ML libraries) so it starts in about a second and scales cheaply.
+
+FROM python:3.12-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 \
+    REPORTS_DIR=/data/reports PORT=8080
+
+RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin socpilot \
+ && mkdir -p /data/reports && chown -R 10001:10001 /data
+WORKDIR /app
+COPY dashboard/requirements-dashboard.txt ./requirements-dashboard.txt
+RUN pip install -r requirements-dashboard.txt
+
+COPY --chown=10001:10001 dashboard ./dashboard
+COPY --chown=10001:10001 site ./site
+COPY --chown=10001:10001 agent ./agent
+
+USER 10001
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz',timeout=4).status==200 else 1)"
+CMD ["uvicorn", "dashboard.api_server:app", "--host", "0.0.0.0", "--port", "8080"]

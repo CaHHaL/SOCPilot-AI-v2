@@ -32,6 +32,26 @@ INCIDENTS_COLLECTION = "incidents"
 KNOWLEDGE_BASE_COLLECTION = "knowledge_base"
 
 
+def get_chroma_client():
+    """
+    Return a ChromaDB client.
+
+    * ``CHROMA_HOST`` set  -> HTTP client to a shared Chroma server (multi-replica safe)
+    * otherwise            -> local persistent store at ``CHROMA_PERSIST_DIR``
+    """
+    chroma_settings = ChromaSettings(anonymized_telemetry=False)
+    if settings.chroma_host:
+        return chromadb.HttpClient(
+            host=settings.chroma_host,
+            port=settings.chroma_port,
+            settings=chroma_settings,
+        )
+    settings.chroma_persist_path.mkdir(parents=True, exist_ok=True)
+    return chromadb.PersistentClient(
+        path=str(settings.chroma_persist_path), settings=chroma_settings
+    )
+
+
 class ChromaLongTermMemory:
     """
     Persistent long-term memory backed by ChromaDB.
@@ -44,14 +64,7 @@ class ChromaLongTermMemory:
     """
 
     def __init__(self) -> None:
-        # Ensure persistence directory exists
-        settings.chroma_persist_path.mkdir(parents=True, exist_ok=True)
-
-        # Initialise ChromaDB persistent client
-        self._client = chromadb.PersistentClient(
-            path=str(settings.chroma_persist_path),
-            settings=ChromaSettings(anonymized_telemetry=False),
-        )
+        self._client = get_chroma_client()
 
         # Load HuggingFace embedding function
         # ChromaDB requires its own embedding function wrapper
@@ -70,8 +83,10 @@ class ChromaLongTermMemory:
         )
 
         logger.info(
-            "ChromaDB initialised at %s | incidents=%d | knowledge=%d",
-            settings.chroma_persist_path,
+            "ChromaDB initialised (%s) | incidents=%d | knowledge=%d",
+            f"server {settings.chroma_host}:{settings.chroma_port}"
+            if settings.chroma_host
+            else f"local {settings.chroma_persist_path}",
             self._incidents.count(),
             self._knowledge_base.count(),
         )

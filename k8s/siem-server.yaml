@@ -1,0 +1,110 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: siem-server
+  namespace: socpilot
+spec:
+  replicas: 2 # alerts arrive in bursts; HPA below adds more under load
+  strategy:
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: siem-server }
+  template:
+    metadata:
+      labels: { app: siem-server }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 120 # let in-flight investigations finish on rollout
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001 # makes the EFS volume writable by the app user
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: siem-server }
+      initContainers:
+        # Loads the security knowledge base into Chroma (idempotent upsert), waiting for Chroma first.
+        - name: seed-knowledge-base
+          image: socpilot-app
+          command: ["sh", "-c", "until python -c \"import socket;socket.create_connection(('chroma',8000),2)\"; do echo waiting for chroma; sleep 3; done; python setup_rag.py"]
+          envFrom:
+            - configMapRef: { name: socpilot-config }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+      containers:
+        - name: siem-server
+          image: socpilot-app
+          ports:
+            - { name: http, containerPort: 8000 }
+          envFrom:
+            - configMapRef: { name: socpilot-config }
+            - secretRef: { name: socpilot-secrets }
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 250m, memory: 1Gi }
+            limits: { memory: 3Gi } # embedding model + PyTorch
+          volumeMounts:
+            - { name: reports, mountPath: /data/reports }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+      volumes:
+        - name: reports
+          persistentVolumeClaim: { claimName: reports }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: siem-server
+  namespace: socpilot
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: nlb
+spec:
+  type: LoadBalancer
+  selector: { app: siem-server }
+  ports:
+    - { name: http, port: 8000, targetPort: http }
+  # Agents and SIEMs can be anywhere, so this is open - the bearer token is the gate.
+  # Restrict to your known networks when you can.
+  loadBalancerSourceRanges: ["0.0.0.0/0"]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: siem-server
+  namespace: socpilot
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: siem-server }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }
+---
+# Never let a node drain take both webhook receivers down at once.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: siem-server
+  namespace: socpilot
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: siem-server }

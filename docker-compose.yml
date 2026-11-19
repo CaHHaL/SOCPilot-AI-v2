@@ -1,0 +1,67 @@
+# SOCPilot AI — run the whole product on one machine:
+#   cp .example.env .env   (edit it)   then   docker compose up -d --build
+#
+#   Website + dashboard : http://localhost:8080
+#   Webhook (agents/SIEM): http://localhost:8000
+name: socpilot
+
+services:
+  # Vector database (incident memory + security knowledge base).
+  # Run as its own service so several siem-server replicas can share it safely.
+  chroma:
+    image: chromadb/chroma:1.5.9
+    restart: unless-stopped
+    environment:
+      IS_PERSISTENT: "TRUE"
+      ANONYMIZED_TELEMETRY: "FALSE"
+    volumes:
+      - chroma-data:/data
+
+  # One-shot job: load the security knowledge base (idempotent upsert).
+  seed:
+    build: { context: ., dockerfile: docker/Dockerfile.app }
+    image: socpilot-app:local
+    command: ["python", "setup_rag.py"]
+    environment: &app-env
+      # Set here (not in .env) so a copied .env can never point reports at a path
+      # that is not backed by the shared volume.
+      CHROMA_HOST: chroma
+      CHROMA_PORT: "8000"
+      REPORTS_DIR: /data/reports
+    env_file: [.env]
+    depends_on: [chroma]
+    restart: "on-failure"
+
+  # Webhook server + AI investigation workflow.
+  siem-server:
+    build: { context: ., dockerfile: docker/Dockerfile.app }
+    image: socpilot-app:local
+    restart: unless-stopped
+    ports: ["8000:8000"]
+    environment: *app-env
+    env_file: [.env]
+    volumes:
+      - reports:/data/reports
+    depends_on: [chroma, seed]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  # Website, setup guide, dashboard and agent download.
+  dashboard:
+    build: { context: ., dockerfile: docker/Dockerfile.dashboard }
+    image: socpilot-web:local
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    environment:
+      DASHBOARD_USER: ${DASHBOARD_USER:-admin}
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:-}
+    volumes:
+      - reports:/data/reports:ro   # the dashboard only ever reads reports
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+volumes:
+  chroma-data:
+  reports:

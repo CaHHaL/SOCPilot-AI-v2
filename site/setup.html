@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Setup guide — SOCPilot AI</title>
+<meta name="description" content="Step-by-step: deploy SOCPilot, install the monitoring agent, connect a SIEM and read your first AI investigation report." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/site/site.css" />
+</head>
+<body>
+<nav class="top">
+  <div class="wrap">
+    <a class="brand" href="/">
+      <svg width="26" height="26" viewBox="0 0 28 28" fill="none"><circle cx="14" cy="14" r="13" stroke="#00d4ff" stroke-width="1.5" opacity=".5"/><circle cx="14" cy="14" r="8" stroke="#00d4ff" stroke-width="1.5"/><circle cx="14" cy="14" r="3" fill="#00d4ff"/></svg>
+      SOCPilot
+    </a>
+    <div class="links"><a href="/">Product</a><a href="/setup">Setup guide</a></div>
+    <a class="btn primary" href="/dashboard">Open dashboard</a>
+  </div>
+</nav>
+
+<div class="wrap setup">
+  <aside class="steps">
+    <a href="#s1"><b>1</b>Run the server</a>
+    <a href="#s2"><b>2</b>Your connection</a>
+    <a href="#s3"><b>3</b>Install the agent</a>
+    <a href="#s4"><b>4</b>Verify</a>
+    <a href="#s5"><b>5</b>Read the results</a>
+    <a href="#s6"><b>6</b>Troubleshooting</a>
+  </aside>
+
+  <main>
+    <h1 style="font-size:40px;margin-bottom:8px">Setup guide</h1>
+    <p style="color:var(--mut);margin-bottom:44px">From zero to your first AI-written incident report. Commands update as you fill in step 2.</p>
+
+    <!-- 1 -->
+    <div class="step" id="s1">
+      <h2><span class="num">1</span>Run the SOCPilot server</h2>
+      <p>You need Docker (with Compose) on the machine that will host SOCPilot. This starts the dashboard, the webhook server and the vector database.</p>
+      <div class="code"><pre>git clone &lt;your-repo-url&gt; socpilot &amp;&amp; cd socpilot
+cp .example.env .env</pre><button data-copy>copy</button></div>
+      <p>Edit <code>.env</code>. Only two values matter to start:</p>
+      <div class="code"><pre>GROQ_API_KEY=gsk_...            # free at console.groq.com (omit = offline fallback mode)
+WAZUH_WEBHOOK_TOKEN=paste-here  # agents must send this; generate one with: openssl rand -hex 24</pre><button data-copy>copy</button></div>
+      <div class="code"><pre>docker compose up -d --build   # first build takes a few minutes; the knowledge base is loaded automatically</pre><button data-copy>copy</button></div>
+      <div class="note">Running on AWS instead? Use the <b>Terraform + Kubernetes</b> path in <code>docs/deployment.md</code> — the agent and dashboard steps below are identical.</div>
+    </div>
+
+    <!-- 2 -->
+    <div class="step" id="s2">
+      <h2><span class="num">2</span>Tell this page where your server is</h2>
+      <p>Everything below is generated from these two fields. They are stored only in your browser.</p>
+      <div class="field"><label for="in-server">Server URL</label><input id="in-server" spellcheck="false" /></div>
+      <div class="field"><label for="in-token">Webhook token</label><input id="in-token" spellcheck="false" placeholder="the WAZUH_WEBHOOK_TOKEN value from .env" /></div>
+      <div class="note warn">Use the address your <i>monitored machines</i> can reach — not <code>localhost</code> — and use HTTPS with a real domain for anything beyond a lab.</div>
+    </div>
+
+    <!-- 3 -->
+    <div class="step" id="s3">
+      <h2><span class="num">3</span>Install the agent on a monitored machine</h2>
+      <p>Pick how you want to collect logs. The SOCPilot agent is one Python file, no dependencies; the Wazuh agent gives deeper endpoint coverage (Windows Event Log, file integrity, vulnerability scan).</p>
+      <div class="tabs" role="tablist">
+        <button class="on" data-tab="linux">Linux / macOS</button>
+        <button data-tab="windows">Windows</button>
+        <button data-tab="wazuh">Wazuh agent (full EDR)</button>
+      </div>
+
+      <div class="pane on" id="pane-linux">
+        <p><b>Download</b> (Python 3.8+ is already on nearly every distro):</p>
+        <div class="code"><pre data-tpl>sudo mkdir -p /opt/socpilot &amp;&amp; cd /opt/socpilot
+sudo curl -fsSL {{SERVER_DASH}}/download/socpilot-agent.py -o socpilot_agent.py</pre><button data-copy>copy</button></div>
+        <p><b>Run it</b> in the foreground to try it out:</p>
+        <div class="code"><pre data-tpl>sudo python3 socpilot_agent.py --server {{SERVER}} --token {{TOKEN}} \
+  --watch /var/log/auth.log --watch /var/log/syslog</pre><button data-copy>copy</button></div>
+        <p><b>Keep it running</b> as a service:</p>
+        <div class="code"><pre data-tpl>sudo tee /etc/systemd/system/socpilot-agent.service &gt;/dev/null &lt;&lt;'EOF'
+[Unit]
+Description=SOCPilot agent
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/socpilot/socpilot_agent.py --server {{SERVER}} --token {{TOKEN}} --watch /var/log/auth.log --watch /var/log/syslog
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now socpilot-agent</pre><button data-copy>copy</button></div>
+      </div>
+
+      <div class="pane" id="pane-windows">
+        <p>In an <b>Administrator PowerShell</b> (needs Python 3 — <code>winget install Python.Python.3.12</code>):</p>
+        <div class="code"><pre data-tpl>New-Item -ItemType Directory -Force C:\socpilot | Out-Null
+Invoke-WebRequest {{SERVER_DASH}}/download/socpilot-agent.py -OutFile C:\socpilot\socpilot_agent.py
+python C:\socpilot\socpilot_agent.py --server {{SERVER}} --token {{TOKEN}} --watch "C:\inetpub\logs\LogFiles\W3SVC1\u_ex.log"</pre><button data-copy>copy</button></div>
+        <p>Run it at startup as a scheduled task:</p>
+        <div class="code"><pre data-tpl>$a = New-ScheduledTaskAction -Execute python -Argument 'C:\socpilot\socpilot_agent.py --server {{SERVER}} --token {{TOKEN}} --watch "C:\path\to\app.log"'
+Register-ScheduledTask -TaskName SOCPilotAgent -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -User SYSTEM -RunLevel Highest</pre><button data-copy>copy</button></div>
+        <div class="note">The SOCPilot agent reads <i>log files</i>. For the Windows Security event log (4625 failed logons, 4688 process creation, …) use the <b>Wazuh agent</b> tab.</div>
+      </div>
+
+      <div class="pane" id="pane-wazuh">
+        <p>Install the Wazuh agent on the endpoint (Wazuh manager address is <code>WAZUH_MANAGER</code>), then connect the <b>Wazuh manager</b> to SOCPilot once:</p>
+        <div class="code"><pre># On each endpoint (Debian/Ubuntu example)
+curl -sO https://packages.wazuh.com/4.x/apt/pool/main/w/wazuh-agent/wazuh-agent_4.9.2-1_amd64.deb
+sudo WAZUH_MANAGER='YOUR_WAZUH_MANAGER' dpkg -i wazuh-agent_4.9.2-1_amd64.deb
+sudo systemctl enable --now wazuh-agent</pre><button data-copy>copy</button></div>
+        <p>On the Wazuh <b>manager</b>, add to <code>/var/ossec/etc/ossec.conf</code> and restart it:</p>
+        <div class="code"><pre data-tpl>&lt;integration&gt;
+  &lt;name&gt;custom-socpilot&lt;/name&gt;
+  &lt;hook_url&gt;{{SERVER}}/webhook/wazuh&lt;/hook_url&gt;
+  &lt;level&gt;5&lt;/level&gt;
+  &lt;alert_format&gt;json&lt;/alert_format&gt;
+&lt;/integration&gt;</pre><button data-copy>copy</button></div>
+        <p>Because Wazuh can't set an <code>Authorization</code> header natively, use the small integration script from <code>docs/wazuh_setup.md</code> (Option B) when a token is configured.</p>
+      </div>
+    </div>
+
+    <!-- 4 -->
+    <div class="step" id="s4">
+      <h2><span class="num">4</span>Verify the connection</h2>
+      <p>The agent can send one synthetic alert so you can confirm the whole path works before real traffic arrives:</p>
+      <div class="code"><pre data-tpl>python3 socpilot_agent.py --server {{SERVER}} --token {{TOKEN}} --test</pre><button data-copy>copy</button></div>
+      <p>You should see <code>-&gt; 202 {"status":"accepted", ...}</code>. Within ~30 seconds a report appears in the dashboard. Server health:</p>
+      <div class="code"><pre data-tpl>curl {{SERVER}}/health</pre><button data-copy>copy</button></div>
+    </div>
+
+    <!-- 5 -->
+    <div class="step" id="s5">
+      <h2><span class="num">5</span>Read the results</h2>
+      <p>Open the <a href="/dashboard">dashboard</a>. New investigations stream in live (the bell icon lights up).</p>
+      <div class="grid g3" style="margin-top:14px">
+        <div class="card"><h3>Overview</h3><p>Severity mix, average risk, escalations, daily trend and top ATT&amp;CK techniques.</p></div>
+        <div class="card"><h3>Reports</h3><p>Filter and open any investigation: extracted IoCs, threat-intel verdicts, Sigma matches, reasoning, recommended actions.</p></div>
+        <div class="card"><h3>Statistics</h3><p>Verdict distribution, false-positive likelihood and tactic coverage over time.</p></div>
+      </div>
+      <p style="margin-top:18px">No agent yet? Trigger a sample investigation directly:</p>
+      <div class="code"><pre data-tpl>curl -X POST {{SERVER}}/webhook/generic \
+  -H "Content-Type: application/json" -H "Authorization: Bearer {{TOKEN}}" \
+  -d '{"host":"web-prod-01","level":10,"title":"SSH brute force","message":"Failed password for root from 185.220.101.34 port 4444 ssh2"}'</pre><button data-copy>copy</button></div>
+    </div>
+
+    <!-- 6 -->
+    <div class="step" id="s6">
+      <h2><span class="num">6</span>Troubleshooting</h2>
+      <div class="tbl"><table>
+        <tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr>
+        <tr><td><code>401 Invalid webhook token</code></td><td>Token mismatch</td><td>Use exactly the <code>WAZUH_WEBHOOK_TOKEN</code> from the server's <code>.env</code>.</td></tr>
+        <tr><td><code>200 skipped</code></td><td>Alert level below the threshold</td><td>Lower <code>WAZUH_MIN_ALERT_LEVEL</code> (default 5) or raise the alert level.</td></tr>
+        <tr><td>Agent can't connect</td><td>Firewall / wrong address</td><td>Open port 8000 (or your ingress) from the monitored host; don't use <code>localhost</code>.</td></tr>
+        <tr><td>Reports are generic / low confidence</td><td>No Groq key</td><td>Set <code>GROQ_API_KEY</code>; without it SOCPilot runs a rule-based fallback.</td></tr>
+        <tr><td>Dashboard empty</td><td>No investigations yet</td><td>Run step 4's test; check <code>docker compose logs siem-server</code>.</td></tr>
+      </table></div>
+    </div>
+  </main>
+</div>
+
+<footer><div class="wrap"><span>© SOCPilot AI</span><a href="/">← Back to product</a></div></footer>
+<script src="/site/setup.js"></script>
+</body>
+</html>

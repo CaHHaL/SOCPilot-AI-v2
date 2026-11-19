@@ -14,6 +14,20 @@ from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+_PLACEHOLDER_HINTS = ("enter", "your_", "changeme", "<", "xxxx")
+
+
+def _is_real_secret(value: str) -> bool:
+    """
+    False for empty values and for template placeholders such as ``enter key``
+    or ``your_groq_api_key_here``. Copying ``.example.env`` to ``.env`` without
+    editing it used to count as "key configured" and made every API call fail
+    with 401 instead of falling back to the offline mode.
+    """
+    v = (value or "").strip().lower()
+    return bool(v) and not any(v.startswith(h) for h in _PLACEHOLDER_HINTS)
+
+
 class AppSettings(BaseSettings):
     """
     All runtime configuration for SOCPilot AI.
@@ -100,6 +114,17 @@ class AppSettings(BaseSettings):
         ),
     )
 
+    # ── Remote ChromaDB (optional) ────────────────────────────────────────────
+    chroma_host: str = Field(
+        default="",
+        description=(
+            "Hostname of a ChromaDB server. When set, SOCPilot talks to it over HTTP "
+            "instead of opening a local persistent store. Required to run more than "
+            "one siem-server replica (Docker Compose / Kubernetes set this for you)."
+        ),
+    )
+    chroma_port: int = Field(default=8000, description="Port of the ChromaDB server.")
+
     # ── Derived properties ───────────────────────────────────────────────────
 
     @property
@@ -114,27 +139,24 @@ class AppSettings(BaseSettings):
 
     @property
     def has_groq_key(self) -> bool:
-        return bool(self.groq_api_key and self.groq_api_key != "your_groq_api_key_here")
+        return _is_real_secret(self.groq_api_key)
 
     @property
     def has_abuseipdb_key(self) -> bool:
-        return bool(
-            self.abuseipdb_api_key
-            and self.abuseipdb_api_key != "your_abuseipdb_key_here"
-        )
+        return _is_real_secret(self.abuseipdb_api_key)
 
     @property
     def has_virustotal_key(self) -> bool:
-        return bool(
-            self.virustotal_api_key
-            and self.virustotal_api_key != "your_virustotal_key_here"
-        )
+        return _is_real_secret(self.virustotal_api_key)
 
     @property
     def has_nvd_key(self) -> bool:
-        return bool(
-            self.nvd_api_key and self.nvd_api_key != "your_nvd_api_key_here"
-        )
+        return _is_real_secret(self.nvd_api_key)
+
+    @property
+    def webhook_token(self) -> str:
+        """Webhook token, or '' when unset / still a template placeholder."""
+        return self.wazuh_webhook_token if _is_real_secret(self.wazuh_webhook_token) else ""
 
     @field_validator("groq_model")
     @classmethod

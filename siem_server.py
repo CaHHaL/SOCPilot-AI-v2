@@ -59,8 +59,13 @@ async def lifespan(app: FastAPI):
         "Min alert level filter: %d (Wazuh scale 1-15)",
         settings.wazuh_min_alert_level,
     )
-    auth_status = "ENABLED" if settings.wazuh_webhook_token else "DISABLED (no token set)"
+    auth_status = "ENABLED" if settings.webhook_token else "DISABLED (no token set)"
     logger.info("Webhook authentication: %s", auth_status)
+    if settings.wazuh_webhook_token and not settings.webhook_token:
+        logger.warning(
+            "WAZUH_WEBHOOK_TOKEN still holds a template placeholder - treating it as unset. "
+            "Anyone who can reach this server can submit alerts. Set a real token."
+        )
     yield
     logger.info("SOCPilot SIEM Integration Server shutting down.")
 
@@ -85,7 +90,7 @@ async def verify_token(request: Request) -> None:
     If no token is configured in settings, all requests pass through.
     Uses secrets.compare_digest to prevent timing attacks.
     """
-    expected_token = settings.wazuh_webhook_token
+    expected_token = settings.webhook_token
     if not expected_token:
         # Authentication not configured — allow all requests
         return
@@ -167,6 +172,12 @@ async def health_check() -> Dict[str, Any]:
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "supported_siems": list_supported_siems(),
     }
+
+
+@app.get("/healthz", tags=["System"])
+async def liveness() -> Dict[str, str]:
+    """Minimal liveness/readiness probe for Docker, Kubernetes and load balancers."""
+    return {"status": "ok"}
 
 
 @app.get("/siems", tags=["System"])
@@ -252,13 +263,13 @@ async def receive_alert(
     except Exception as exc:
         logger.error("Adapter normalization failed for SIEM '%s': %s", siem_name_lower, exc)
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=422,
             detail=f"Failed to normalize {siem_name} payload: {exc}",
         )
 
     if not alert_text.strip():
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=422,
             detail="Normalized alert text is empty.",
         )
 

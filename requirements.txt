@@ -1,40 +1,45 @@
-# SOCPilot AI — Dependencies
+# SOCPilot AI — Runtime dependencies (agent + SIEM webhook server)
 # Install with: pip install -r requirements.txt
+#
+# Upper bounds are deliberate: unpinned ">=" ranges let a new major release of
+# any one library break the whole stack (this actually happened with
+# langchain-chroma vs chromadb). CI + Docker builds use exactly this file.
 
 # ── Core LangChain / LangGraph ──────────────────────────────────────────────
-langchain>=0.3.0
-langchain-core>=0.3.0
-langchain-community>=0.3.0
-langchain-groq>=0.2.0
-langchain-chroma>=0.1.4
-langchain-classic>=0.3.0
-langchain-huggingface>=0.1.0
-langgraph>=0.2.0
+langchain>=1.0,<2
+langchain-core>=1.1.3,<2
+langchain-community>=0.4,<1
+langchain-groq>=1.0,<2
+langchain-chroma>=1.1,<2
+langchain-classic>=1.0,<2
+langchain-huggingface>=1.0,<2
+langgraph>=1.0,<2
 
 # ── Vector Store & Embeddings ───────────────────────────────────────────────
-chromadb>=0.5.0
-sentence-transformers>=3.0.0
+# chromadb client must match the chromadb *server* image in docker-compose / k8s.
+chromadb>=1.5,<2
+sentence-transformers>=3.0,<6
 
 # ── LLM Support ─────────────────────────────────────────────────────────────
-groq>=0.11.0
+groq>=0.11
 
 # ── Data Validation ─────────────────────────────────────────────────────────
-pydantic>=2.7.0
-pydantic-settings>=2.3.0
+pydantic>=2.7,<3
+pydantic-settings>=2.3,<3
 
 # ── Templating & Reporting ──────────────────────────────────────────────────
-jinja2>=3.1.0
+jinja2>=3.1,<4
 
 # ── HTTP / API Clients ──────────────────────────────────────────────────────
-requests>=2.32.0
-httpx>=0.27.0
+requests>=2.32,<3
+httpx>=0.27,<1
 
 # ── SIEM Integration Server ──────────────────────────────────────────────────
-fastapi>=0.111.0
-uvicorn>=0.30.0
+fastapi>=0.111,<1
+uvicorn[standard]>=0.30,<1
 
 # ── CLI & Display ───────────────────────────────────────────────────────────
-rich>=13.7.0
+rich>=13.7,<15
 
 # ── Utilities ───────────────────────────────────────────────────────────────
-python-dotenv>=1.0.0
+python-dotenv>=1.0,<2

@@ -1,0 +1,84 @@
+name: Security (DevSecOps)
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 5 * * 1" # weekly: new CVEs appear even when our code does not change
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dependencies:
+    name: Python dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit && pip-audit -r requirements.txt -r dashboard/requirements-dashboard.txt
+
+  iac:
+    name: IaC + Dockerfile misconfiguration scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          trivyignores: .trivyignore
+
+  images:
+    name: Container image CVE scan
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { name: web, file: docker/Dockerfile.dashboard }
+          - { name: app, file: docker/Dockerfile.app }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          tags: socpilot-${{ matrix.name }}:scan
+          load: true
+          cache-from: type=gha,scope=${{ matrix.name }}
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: socpilot-${{ matrix.name }}:scan
+          severity: CRITICAL
+          ignore-unfixed: true # only fail on what we can actually fix
+          exit-code: "1"
+
+  codeql:
+    name: CodeQL (static analysis)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: python
+      - uses: github/codeql-action/analyze@v3

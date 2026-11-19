@@ -1,0 +1,62 @@
+# Vector database. Exactly ONE replica on its own EBS volume: Chroma is a single-writer
+# store, which is why the (stateless, scalable) siem-server talks to it over HTTP instead of
+# each replica opening its own copy of the files.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: chroma
+  namespace: socpilot
+spec:
+  serviceName: chroma
+  replicas: 1
+  selector:
+    matchLabels: { app: chroma }
+  template:
+    metadata:
+      labels: { app: chroma }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: chroma
+          image: chromadb/chroma:1.5.9
+          ports:
+            - containerPort: 8000
+          env:
+            - { name: IS_PERSISTENT, value: "TRUE" }
+            - { name: ANONYMIZED_TELEMETRY, value: "FALSE" }
+          readinessProbe:
+            tcpSocket: { port: 8000 }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: 8000 }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: gp3 # created by k8s/bootstrap/storage.yaml
+        resources:
+          requests:
+            storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chroma
+  namespace: socpilot
+spec:
+  selector: { app: chroma }
+  ports:
+    - { port: 8000, targetPort: 8000 }

@@ -15,11 +15,15 @@ Usage:
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import re
+import secrets
 import threading
+import time
 from collections import defaultdict
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, Generator, List, Optional
@@ -32,30 +36,40 @@ from fastapi.staticfiles import StaticFiles
 
 # ── Paths ──────────────────────────────────────────────────────────────────────
 BASE_DIR = Path(__file__).parent.parent          # SOC_Agent_V2/
-REPORTS_DIR = BASE_DIR / "reports"
+# Same variable the agent uses (socpilot.config.settings.reports_dir) so both
+# services always look at the same folder - locally, in Docker and on Kubernetes.
+REPORTS_DIR = Path(os.getenv("REPORTS_DIR", str(BASE_DIR / "reports"))).resolve()
 STATIC_DIR = Path(__file__).parent / "static"
+SITE_DIR = BASE_DIR / "site"                     # product website + setup guide
+AGENT_FILE = BASE_DIR / "agent" / "socpilot_agent.py"
 
 # ── SSE Subscriber Registry ────────────────────────────────────────────────────
 _sse_subscribers: List[asyncio.Queue] = []
 _sse_lock = threading.Lock()
 
 
-def _broadcast_new_report(report_data: Dict[str, Any]) -> None:
-    """Thread-safe broadcast of a new-report event to all SSE subscribers."""
+_loop: Optional[asyncio.AbstractEventLoop] = None
+
+
+def _deliver(report_data: Dict[str, Any]) -> None:
+    """Runs on the event loop thread (asyncio.Queue is not thread-safe)."""
     with _sse_lock:
-        dead = []
-        for q in _sse_subscribers:
+        for q in list(_sse_subscribers):
             try:
                 q.put_nowait(report_data)
             except asyncio.QueueFull:
-                dead.append(q)
-        for q in dead:
-            _sse_subscribers.remove(q)
+                _sse_subscribers.remove(q)
+
+
+def _broadcast_new_report(report_data: Dict[str, Any]) -> None:
+    """Called from the watcher thread; hands the event to the loop thread-safely."""
+    if _loop is not None:
+        _loop.call_soon_threadsafe(_deliver, report_data)
 
 
 # ── File Watcher ───────────────────────────────────────────────────────────────
 def _start_file_watcher() -> None:
-    """Watch reports/ for new JSON files using polling (no extra deps)."""
+    """Watch the reports dir for new JSON files using polling (no extra deps)."""
 
     known_files: set = set(REPORTS_DIR.glob("*.json"))
 
@@ -64,22 +78,20 @@ def _start_file_watcher() -> None:
         while True:
             try:
                 current = set(REPORTS_DIR.glob("*.json"))
-                new_files = current - known_files
-                for f in sorted(new_files, key=lambda p: p.stat().st_mtime):
+                for f in sorted(current - known_files, key=lambda p: p.stat().st_mtime):
                     try:
                         data = json.loads(f.read_text(encoding="utf-8"))
-                        data["_filename"] = f.name
-                        _broadcast_new_report(data)
                     except Exception:
-                        pass
-                known_files = current
+                        continue  # half-written file: retry on the next poll
+                    data["_filename"] = f.name
+                    _broadcast_new_report(data)
+                    known_files.add(f)
+                known_files &= current
             except Exception:
                 pass
-            import time
             time.sleep(3)
 
-    t = threading.Thread(target=_poll, daemon=True)
-    t.start()
+    threading.Thread(target=_poll, daemon=True).start()
 
 
 # ── Report Helpers ─────────────────────────────────────────────────────────────
@@ -189,19 +201,57 @@ def _compute_stats(reports_full: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 # ── FastAPI App ────────────────────────────────────────────────────────────────
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    global _loop
+    _loop = asyncio.get_running_loop()
+    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    _start_file_watcher()
+    yield
+
+
 app = FastAPI(
     title="SOCPilot Dashboard API",
     description="Read-only API for the SOCPilot AI dashboard.",
     version="1.0.0",
     docs_url="/api/docs",
+    lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["GET"],
-    allow_headers=["*"],
-)
+# The website and dashboard are served from the same origin, so CORS is off by
+# default (reports are sensitive). Set DASHBOARD_CORS_ORIGINS="https://a,https://b" to open it up.
+_cors = [o.strip() for o in os.getenv("DASHBOARD_CORS_ORIGINS", "").split(",") if o.strip()]
+if _cors:
+    app.add_middleware(CORSMiddleware, allow_origins=_cors, allow_methods=["GET"], allow_headers=["*"])
+
+
+# ── Optional HTTP Basic auth for report data ──────────────────────────────────
+# Set DASHBOARD_PASSWORD to protect /api/* (reports contain hostnames, IPs and users).
+# The HTML/CSS shell, website and agent download stay public; they hold no data.
+# The browser prompts once, then re-sends the credentials for all /api/* calls.
+_DASH_USER = os.getenv("DASHBOARD_USER", "admin")
+_DASH_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
+
+
+@app.middleware("http")
+async def basic_auth(request: Request, call_next):
+    path = request.url.path
+    if _DASH_PASSWORD and path.startswith("/api/") and path != "/api/health":
+        header = request.headers.get("authorization", "")
+        ok = False
+        if header.lower().startswith("basic "):
+            try:
+                user, _, pw = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+                ok = secrets.compare_digest(user, _DASH_USER) and secrets.compare_digest(pw, _DASH_PASSWORD)
+            except Exception:
+                ok = False
+        if not ok:
+            return JSONResponse(
+                {"detail": "Authentication required"},
+                status_code=401,
+                headers={"WWW-Authenticate": 'Basic realm="SOCPilot"'},
+            )
+    return await call_next(request)
 
 
 # ── API Routes ─────────────────────────────────────────────────────────────────
@@ -294,6 +344,12 @@ async def sse_stream(request: Request) -> StreamingResponse:
     )
 
 
+@app.get("/healthz")
+async def liveness() -> JSONResponse:
+    """Cheap probe for Docker / Kubernetes / load balancers."""
+    return JSONResponse({"status": "ok"})
+
+
 @app.get("/api/health")
 async def health() -> JSONResponse:
     report_count = len(list(REPORTS_DIR.glob("*.json")))
@@ -306,27 +362,41 @@ async def health() -> JSONResponse:
     })
 
 
-# ── Static Files + SPA Fallback ────────────────────────────────────────────────
+# ── Website, dashboard, agent download ────────────────────────────────────────
+@app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE"], include_in_schema=False)
+async def api_not_found(rest: str) -> JSONResponse:
+    # Without this, a typo'd API URL would silently return the SPA's HTML.
+    return JSONResponse({"detail": f"Unknown API route: /api/{rest}"}, status_code=404)
+
+
+@app.get("/download/socpilot-agent.py", include_in_schema=False)
+async def download_agent() -> FileResponse:
+    """The monitoring agent, served by the product itself so install is one command."""
+    if not AGENT_FILE.exists():
+        raise HTTPException(status_code=404, detail="Agent file not bundled in this image")
+    return FileResponse(str(AGENT_FILE), media_type="text/x-python", filename="socpilot_agent.py")
+
+
+@app.get("/dashboard", include_in_schema=False)
+@app.get("/dashboard/", include_in_schema=False)
+async def dashboard_page() -> FileResponse:
+    return FileResponse(str(STATIC_DIR / "index.html"))
+
+
+@app.get("/", include_in_schema=False)
+async def website_home() -> FileResponse:
+    return FileResponse(str(SITE_DIR / "index.html"))
+
+
+@app.get("/setup", include_in_schema=False)
+async def website_setup() -> FileResponse:
+    return FileResponse(str(SITE_DIR / "setup.html"))
+
+
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
-
-
-@app.get("/{full_path:path}")
-async def spa_fallback(full_path: str) -> FileResponse:
-    """Serve index.html for all non-API routes (client-side routing)."""
-    return FileResponse(str(STATIC_DIR / "index.html"))
-
-
-@app.get("/")
-async def index() -> FileResponse:
-    return FileResponse(str(STATIC_DIR / "index.html"))
-
-
-# ── Startup ────────────────────────────────────────────────────────────────────
-@app.on_event("startup")
-async def startup_event():
-    _start_file_watcher()
+app.mount("/site", StaticFiles(directory=str(SITE_DIR)), name="site")
 
 
 # ── Entry point ────────────────────────────────────────────────────────────────
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8080, log_level="info")
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8080")), log_level="info")

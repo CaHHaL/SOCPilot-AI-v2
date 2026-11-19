@@ -35,32 +35,34 @@ from socpilot.models.report_models import SOCReport
 logger = logging.getLogger(__name__)
 
 
-def _render_markdown(report: SOCReport) -> str:
-    """Render the SOCReport using the Jinja2 markdown template."""
-    # Setup Jinja environment pointing to our templates directory
-    template_dir = Path(__file__).parent.parent / "reports" / "templates"
-    
-    # Create default template if it doesn't exist
-    if not template_dir.exists():
-        template_dir.mkdir(parents=True, exist_ok=True)
-    
-    template_path = template_dir / "report.md.j2"
-    if not template_path.exists():
-        logger.warning("Markdown template not found, creating a minimal one.")
-        template_path.write_text(
-            "# SOC Investigation Report: {{ report.report_id }}\n\n"
-            "**Severity**: {{ report.severity }} | **Risk Score**: {{ report.risk_score }}\n\n"
-            "## Summary\n{{ report.alert_summary }}\n\n"
-            "## Analyst Reasoning\n{{ report.analyst_reasoning }}\n\n"
-            "## Recommended Actions\n"
-            "{% for action in report.recommended_actions %}- {{ action }}\n{% endfor %}\n"
-        )
+_DEFAULT_TEMPLATE = """# SOC Investigation Report: {{ report.report_id }}
 
-    env = Environment(loader=FileSystemLoader(str(template_dir)), autoescape=False)
-    template = env.get_template("report.md.j2")
-    
-    # Render with the report model as context
-    return template.render(report=report)
+**Severity**: {{ report.severity.value }} | **Risk Score**: {{ report.risk_score }}
+
+## Summary
+{{ report.alert_summary }}
+
+## Analyst Reasoning
+{{ report.analyst_reasoning }}
+
+## Recommended Actions
+{% for action in report.recommended_actions %}- {{ action }}
+{% endfor %}"""
+
+
+def _render_markdown(report: SOCReport) -> str:
+    """
+    Render the SOCReport to Markdown.
+
+    Uses ``socpilot/reports/templates/report.md.j2`` when present, otherwise an
+    in-memory default. (It used to write the default template into the package
+    directory, which fails in read-only / non-root containers.)
+    """
+    template_dir = Path(__file__).parent.parent / "reports" / "templates"
+    if (template_dir / "report.md.j2").exists():
+        env = Environment(loader=FileSystemLoader(str(template_dir)), autoescape=False)
+        return env.get_template("report.md.j2").render(report=report)
+    return Environment(autoescape=False).from_string(_DEFAULT_TEMPLATE).render(report=report)
 
 
 def _print_rich_summary(report: SOCReport) -> None:

@@ -9,7 +9,8 @@ To add a new SIEM integration:
   3. That's it — no other files need to change.
 
 Supported SIEMs:
-  - wazuh  →  WazuhAdapter
+  - wazuh    →  WazuhAdapter
+  - generic  →  GenericAdapter (SOCPilot agent / any HTTP client)
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from __future__ import annotations
 from typing import Dict, Type
 
 from integrations.base import BaseSIEMAdapter
+from integrations.generic import GenericAdapter
 from integrations.wazuh import WazuhAdapter
 
 # ── Registry ──────────────────────────────────────────────────────────────────
@@ -25,6 +27,7 @@ from integrations.wazuh import WazuhAdapter
 
 SIEM_REGISTRY: Dict[str, Type[BaseSIEMAdapter]] = {
     "wazuh": WazuhAdapter,
+    "generic": GenericAdapter,  # used by agent/socpilot_agent.py
     # Future SIEMs — add here:
     # "splunk":   SplunkAdapter,
     # "sentinel": SentinelAdapter,

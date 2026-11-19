@@ -54,12 +54,12 @@ def build_knowledge_vectorstore(embedding_model: HuggingFaceEmbeddings) -> Chrom
     Returns:
         A Chroma vectorstore object.
     """
-    from chromadb.config import Settings as ChromaSettings
+    from socpilot.memory.long_term import get_chroma_client
+
     return Chroma(
         collection_name="knowledge_base",
         embedding_function=embedding_model,
-        persist_directory=str(settings.chroma_persist_path),
-        client_settings=ChromaSettings(anonymized_telemetry=False),
+        client=get_chroma_client(),
     )
 
 

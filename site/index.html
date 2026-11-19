@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SOCPilot AI — Your autonomous junior SOC analyst</title>
+<meta name="description" content="SOCPilot AI investigates security alerts automatically: IoC extraction, threat-intel enrichment, MITRE ATT&CK mapping and a finished incident report — deployed with Docker, Terraform and Kubernetes." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/site/site.css" />
+</head>
+<body>
+
+<nav class="top">
+  <div class="wrap">
+    <a class="brand" href="/">
+      <svg width="26" height="26" viewBox="0 0 28 28" fill="none"><circle cx="14" cy="14" r="13" stroke="#00d4ff" stroke-width="1.5" opacity=".5"/><circle cx="14" cy="14" r="8" stroke="#00d4ff" stroke-width="1.5"/><circle cx="14" cy="14" r="3" fill="#00d4ff"/></svg>
+      SOCPilot
+    </a>
+    <div class="links">
+      <a href="#how">How it works</a>
+      <a href="#workflow">AI workflow</a>
+      <a href="#result">Sample result</a>
+      <a href="#deploy">Deploy</a>
+      <a href="#devops">DevOps</a>
+    </div>
+    <a class="btn" href="/setup">Setup guide</a>
+    <a class="btn primary" href="/dashboard">Open dashboard</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="pill">● AI-POWERED SECURITY OPERATIONS</span>
+    <h1>An AI analyst that <em>investigates every alert</em> before you do.</h1>
+    <p class="lead">Install a lightweight agent, point your SIEM at SOCPilot, and get a finished incident report — IoCs extracted, threat intel checked, ATT&amp;CK techniques mapped, actions recommended — in about 30 seconds.</p>
+    <div class="cta">
+      <a class="btn primary lg" href="/setup">Get started in 10 minutes →</a>
+      <a class="btn lg" href="/dashboard">See the live dashboard</a>
+    </div>
+
+    <div class="term">
+      <div class="bar"><i></i><i></i><i></i><span>server01 — socpilot-agent</span></div>
+<pre><span class="t-dim">$</span> python socpilot_agent.py --server https://soc.example.com --watch /var/log/auth.log
+<span class="t-dim">10:23:41 [socpilot-agent] watching /var/log/auth.log</span>
+<span class="t-y">10:23:58 MATCH [10] SSH authentication failure (burst: 7 events/60s)</span>
+<span class="t-dim">10:23:58 -&gt; 202 {"status":"accepted","thread_id":"generic-3fa91c02"}</span>
+
+<span class="t-c">SOCPilot AI</span> ▸ alert_ingest ✓  memory ✓  rag ✓  abuseipdb ✓  mitre ✓  reasoning ✓  report ✓
+<span class="t-r">CRITICAL</span>  risk 87/100  ·  T1110.001 Brute Force  ·  185.220.101.34 reported 412× on AbuseIPDB
+<span class="t-ok">✓ report saved → dashboard updated</span></pre>
+    </div>
+  </div>
+</header>
+
+<section id="how" class="alt">
+  <div class="wrap">
+    <div class="eyebrow">How it works</div>
+    <h2>From a raw log line to a decision, with no human in the loop.</h2>
+    <p class="sub">Four moving parts. You install the first, point the second at the third, and read the fourth.</p>
+    <div class="grid g4">
+      <div class="card"><div class="num">1</div><h3>Agent on your hosts</h3><p>A single-file Python forwarder (or the Wazuh agent) tails logs and flags suspicious lines. Outbound-only — no inbound ports on your endpoints.</p></div>
+      <div class="card"><div class="num">2</div><h3>Webhook server</h3><p>Receives alerts from the agent or any SIEM, authenticates them with a bearer token, filters noise by severity, and returns <code>202</code> instantly.</p></div>
+      <div class="card"><div class="num">3</div><h3>Agentic workflow</h3><p>A LangGraph state machine extracts IoCs, enriches them in parallel, routes to the right tools, and reasons over everything to write a report.</p></div>
+      <div class="card"><div class="num">4</div><h3>Live dashboard</h3><p>Severity trends, MITRE ATT&amp;CK coverage, every report with full evidence — updated in real time as investigations finish.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="workflow">
+  <div class="wrap">
+    <div class="eyebrow">The agentic workflow</div>
+    <h2>Deterministic where it matters, intelligent where it counts.</h2>
+    <p class="sub">The flow is a fixed graph, not a free-roaming agent: it can't loop, skip steps, or invent tool calls. The LLM does the reading and reasoning; plain Python decides which tools run.</p>
+    <div class="flow">
+      <svg viewBox="0 0 900 330" role="img" aria-label="Investigation workflow graph">
+        <defs><marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8z" fill="#00d4ff" style="fill:#00d4ff;stroke:none"/></marker></defs>
+        <rect class="box2" x="10" y="130" width="110" height="64" rx="10"/><text x="65" y="158" text-anchor="middle">Alert</text><text class="sm" x="65" y="176" text-anchor="middle">agent / SIEM</text>
+        <rect class="box" x="160" y="130" width="120" height="64" rx="10"/><text x="220" y="158" text-anchor="middle">Ingest</text><text class="sm" x="220" y="176" text-anchor="middle">extract IoCs</text>
+        <rect class="box" x="330" y="60" width="120" height="56" rx="10"/><text x="390" y="86" text-anchor="middle">Memory</text><text class="sm" x="390" y="102" text-anchor="middle">similar incidents</text>
+        <rect class="box" x="330" y="208" width="120" height="56" rx="10"/><text x="390" y="234" text-anchor="middle">RAG</text><text class="sm" x="390" y="250" text-anchor="middle">security knowledge</text>
+        <rect class="box" x="500" y="130" width="110" height="64" rx="10"/><text x="555" y="158" text-anchor="middle">Router</text><text class="sm" x="555" y="176" text-anchor="middle">pick tools</text>
+        <rect class="box2" x="650" y="14" width="120" height="34" rx="8"/><text x="710" y="36" text-anchor="middle">AbuseIPDB</text>
+        <rect class="box2" x="650" y="58" width="120" height="34" rx="8"/><text x="710" y="80" text-anchor="middle">VirusTotal</text>
+        <rect class="box2" x="650" y="102" width="120" height="34" rx="8"/><text x="710" y="124" text-anchor="middle">NVD / CVE</text>
+        <rect class="box2" x="650" y="146" width="120" height="34" rx="8"/><text x="710" y="168" text-anchor="middle">MITRE ATT&amp;CK</text>
+        <rect class="box2" x="650" y="190" width="120" height="34" rx="8"/><text x="710" y="212" text-anchor="middle">Sigma rules</text>
+        <rect class="box" x="650" y="262" width="120" height="52" rx="10"/><text x="710" y="286" text-anchor="middle">Reasoning</text><text class="sm" x="710" y="302" text-anchor="middle">LLM synthesis</text>
+        <rect class="box3" x="800" y="262" width="90" height="52" rx="10"/><text x="845" y="286" text-anchor="middle">Report</text><text class="sm" x="845" y="302" text-anchor="middle">MD + JSON</text>
+        <path d="M120 162 H160" marker-end="url(#ar)"/><path d="M280 162 C305 162 305 88 330 88" marker-end="url(#ar)"/><path d="M280 162 C305 162 305 236 330 236" marker-end="url(#ar)"/>
+        <path d="M450 88 C475 88 475 162 500 162" marker-end="url(#ar)"/><path d="M450 236 C475 236 475 162 500 162" marker-end="url(#ar)"/>
+        <path d="M610 162 C630 162 630 31 650 31" marker-end="url(#ar)"/><path d="M610 162 C630 162 630 75 650 75" marker-end="url(#ar)"/><path d="M610 162 C630 162 630 119 650 119" marker-end="url(#ar)"/><path d="M610 162 H650" marker-end="url(#ar)"/><path d="M610 162 C630 162 630 207 650 207" marker-end="url(#ar)"/>
+        <path d="M770 31 C790 31 790 288 770 288" stroke-dasharray="3 4"/><path d="M770 288 H800" marker-end="url(#ar)"/>
+      </svg>
+    </div>
+    <div class="grid g3" style="margin-top:18px">
+      <div class="card"><h3>Graceful degradation</h3><p>No API key? Timeout? Tools return a structured error, the reasoning step lowers its confidence, and the pipeline still finishes. No LLM key at all? A regex + rule-based fallback runs offline.</p></div>
+      <div class="card"><h3>Two kinds of memory</h3><p>Thread memory for follow-ups in the same incident; a ChromaDB vector store of past reports so a repeat attacker is recognised next week.</p></div>
+      <div class="card"><h3>RAG with query expansion</h3><p>A multi-query retriever rewrites <code>powershell -enc</code> into the vocabulary of the ATT&amp;CK knowledge base before searching, so relevant context isn't missed.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="result" class="alt">
+  <div class="wrap">
+    <div class="eyebrow">What you get</div>
+    <h2>A report an analyst would sign off on.</h2>
+    <p class="sub">Example output for a brute-force-then-login sequence. Every field shown here is in the JSON report and rendered in the dashboard.</p>
+    <div class="report">
+      <div class="hd">
+        <span class="badge b-crit">CRITICAL</span>
+        <b>RPT-20250115-3FA91C02</b>
+        <span style="color:var(--mut);font-size:14px">SSH brute force followed by successful root login on <code>web-prod-01</code></span>
+        <span style="margin-left:auto" class="badge b-high">ESCALATE</span>
+      </div>
+      <div class="bd">
+        <div class="col">
+          <h4>Risk score</h4><b style="font-size:30px">87</b><span style="color:var(--dim)"> / 100</span>
+          <div class="meter"><i style="width:87%"></i></div>
+          <h4>Indicators extracted</h4>
+          <ul><li><b>IP</b> 185.220.101.34</li><li><b>User</b> root</li><li><b>Host</b> web-prod-01</li></ul>
+        </div>
+        <div class="col">
+          <h4>Threat intelligence</h4>
+          <ul><li><b>185.220.101.34</b> — <span style="color:var(--crit)">MALICIOUS</span> · abuse score 100 · 412 reports · Tor exit</li></ul>
+          <h4 style="margin-top:16px">MITRE ATT&amp;CK</h4>
+          <ul><li><b>T1110.001</b> Password Guessing</li><li><b>T1078</b> Valid Accounts</li></ul>
+        </div>
+        <div class="col" style="border-right:0">
+          <h4>Recommended actions</h4>
+          <ul><li>Block 185.220.101.34 at the perimeter</li><li>Force-rotate root credentials and keys</li><li>Disable password SSH, require keys + MFA</li><li>Review sessions opened after 10:23 UTC</li></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="deploy">
+  <div class="wrap">
+    <div class="eyebrow">Deploy anywhere</div>
+    <h2>One command on a laptop. Replicated and scaled on AWS.</h2>
+    <p class="sub">The same container images run in both. Pick the lightest option that fits.</p>
+    <div class="grid g2">
+      <div class="card">
+        <span class="tag">DOCKER COMPOSE</span><h3 style="margin-top:10px">Single host · 5 minutes</h3>
+        <p>Dashboard, webhook server and ChromaDB on any VM or workstation. Ideal for a lab, a small team, or evaluating.</p>
+        <div class="code"><pre>cp .example.env .env     # add your Groq key + token
+docker compose up -d --build
+open http://localhost:8080</pre></div>
+      </div>
+      <div class="card">
+        <span class="tag">TERRAFORM + EKS</span><h3 style="margin-top:10px">AWS · replicas · autoscaling</h3>
+        <p>Private VPC, EKS with 2+ replicas behind an ALB, shared storage, images in ECR — all from code, deployed by CI.</p>
+        <div class="code"><pre>cd terraform &amp;&amp; terraform apply
+kubectl apply -k k8s/
+kubectl -n socpilot get ingress</pre></div>
+      </div>
+    </div>
+    <p style="margin-top:22px"><a href="/setup">Follow the full step-by-step setup →</a></p>
+  </div>
+</section>
+
+<section id="devops" class="alt">
+  <div class="wrap">
+    <div class="eyebrow">Engineering</div>
+    <h2>DevOps where it pays for itself.</h2>
+    <p class="sub">Every tool below earns its place. Things we deliberately didn't add are listed too.</p>
+    <div class="grid g4" style="margin-bottom:28px">
+      <div class="card"><div class="num">CI</div><h3>Test on every push</h3><p>Lint, unit tests and a container build gate each pull request.</p></div>
+      <div class="card"><div class="num">SEC</div><h3>DevSecOps</h3><p>Secret scanning, dependency audit, image CVE scan and IaC scan on every change.</p></div>
+      <div class="card"><div class="num">CD</div><h3>Tag → deploy</h3><p>A version tag builds, scans and publishes versioned images to the registry.</p></div>
+      <div class="card"><div class="num">IaC</div><h3>All infra as code</h3><p>VPC, cluster, registry and storage reproducible with one <code>terraform apply</code>.</p></div>
+    </div>
+    <div class="tbl">
+      <table>
+        <tr><th>Tool</th><th>Where</th><th>Why it's here</th></tr>
+        <tr><td><b>Docker</b></td><td>Both images</td><td>Identical runtime on laptop, CI and cluster. The ML dependencies (PyTorch, ChromaDB) are painful to install by hand.</td></tr>
+        <tr><td><b>Docker Compose</b></td><td>Local / single host</td><td>Starts the whole product with one command.</td></tr>
+        <tr><td><b>GitHub Actions</b></td><td>CI, security, release</td><td>Lives next to the code; free for this scale.</td></tr>
+        <tr><td><b>Trivy · gitleaks · pip-audit · CodeQL</b></td><td>Security workflow</td><td>Catches leaked keys, vulnerable packages and image CVEs before they ship — important for a security product.</td></tr>
+        <tr><td><b>Terraform</b></td><td>AWS</td><td>Repeatable VPC + EKS + ECR + EFS; the whole stack can be destroyed and rebuilt.</td></tr>
+        <tr><td><b>AWS VPC</b></td><td>Network</td><td>Workers sit in private subnets; only the load balancer is public.</td></tr>
+        <tr><td><b>Kubernetes</b></td><td>EKS</td><td>Replicas for the webhook server (alerts arrive in bursts), self-healing, rolling updates, autoscaling.</td></tr>
+        <tr><td class="skip"><b>Jenkins</b></td><td>Not used</td><td>GitHub Actions already covers CI/CD; a second CI server means a server to patch and secure for no extra capability.</td></tr>
+        <tr><td class="skip"><b>Helm / service mesh / GitOps</b></td><td>Not used</td><td>Plain Kustomize-ready manifests are enough for three workloads. Add Argo CD later if you run multiple environments.</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap" style="text-align:center">
+    <h2>Ready to put an analyst on every alert?</h2>
+    <p class="sub" style="margin:0 auto 28px">Install the agent, watch the first report land in the dashboard.</p>
+    <a class="btn primary lg" href="/setup">Start the setup guide →</a>
+  </div>
+</section>
+
+<footer><div class="wrap"><span>© SOCPilot AI</span><span>Built with LangGraph · ChromaDB · FastAPI · Groq</span></div></footer>
+</body>
+</html>
