@@ -1,5 +1,5 @@
 # cp terraform.tfvars.example terraform.tfvars   (terraform.tfvars is git-ignored)
-region      = "us-east-1"
-name        = "socpilot"
-github_repo = "your-org/your-repo"   # enables keyless CI/CD; leave "" to deploy by hand
-admin_cidrs = ["203.0.113.10/32"]    # your office/VPN IP - do not leave as 0.0.0.0/0 in production
+region              = "us-east-1"
+name                = "socpilot"
+create_jenkins_role = true                # IAM role for the Jenkins server (see docs/jenkins.md)
+admin_cidrs         = ["203.0.113.10/32"] # your office/VPN IP - do not leave as 0.0.0.0/0 in production

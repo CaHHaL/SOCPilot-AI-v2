@@ -55,14 +55,8 @@ variable "admin_cidrs" {
   default     = ["0.0.0.0/0"]
 }
 
-variable "github_repo" {
-  description = "GitHub repo (owner/name) allowed to push images and deploy via OIDC. Empty disables CI access."
-  type        = string
-  default     = ""
-}
-
-variable "create_github_oidc_provider" {
-  description = "Create the GitHub OIDC provider. Set false if this AWS account already has one."
+variable "create_jenkins_role" {
+  description = "Create an IAM role + instance profile for a Jenkins server (ECR push, EKS deploy)."
   type        = bool
   default     = true
 }

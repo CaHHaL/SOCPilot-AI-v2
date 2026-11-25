@@ -5,7 +5,7 @@
 > run `terraform plan` before `apply`.
 
 **What you get:** a VPC with private worker subnets, an EKS cluster (2 nodes), an encrypted EFS
-filesystem for shared reports, ECR repositories, and a keyless GitHub Actions role.
+filesystem for shared reports, ECR repositories, and an IAM role for the Jenkins server.
 **Cost (us-east-1, approx.):** EKS control plane ~$73/mo + 2× t3.large ~$120/mo + NAT ~$32/mo + 2 load
 balancers ~$32/mo. If that is more than you need, use Docker Compose on a single EC2 instance instead.
 
@@ -13,7 +13,7 @@ balancers ~$32/mo. If that is more than you need, use Docker Compose on a single
 Internet ─► NLB :80  ─► dashboard   (2 pods, read-only reports) ──┐
 Internet ─► NLB :8000 ─► siem-server (2–6 pods, HPA) ─────────────┼─► EFS (reports, shared RWX)
                               └──────► chroma (1 pod, EBS gp3)     │
-          ECR ◄── GitHub Actions (OIDC)                            │
+          ECR ◄── Jenkins (instance role)                          │
           └────────────── all in private subnets of one VPC ───────┘
 ```
 
@@ -23,7 +23,7 @@ AWS account + CLI logged in, Terraform ≥ 1.6, kubectl, Docker, a GitHub repo f
 ## 1. Create the infrastructure (~15 min)
 ```bash
 cd terraform
-cp terraform.tfvars.example terraform.tfvars   # set github_repo and admin_cidrs
+cp terraform.tfvars.example terraform.tfvars   # set admin_cidrs
 terraform init
 terraform plan
 terraform apply
@@ -49,10 +49,9 @@ kubectl -n socpilot create secret generic socpilot-secrets \
 Secrets are never in git. (To manage them declaratively later, look at External Secrets + AWS Secrets Manager.)
 
 ## 4. First deployment (images)
-Easiest: let CI do it. In GitHub → Settings → Variables add `AWS_ROLE_ARN`
-(`terraform output github_actions_role_arn`), then:
+Easiest: let Jenkins do it. Set up the server with [docs/jenkins.md](jenkins.md), then:
 ```bash
-git tag v0.1.0 && git push origin v0.1.0     # builds, scans, pushes to ECR, deploys to EKS
+git tag v0.1.0 && git push origin v0.1.0     # Jenkins builds, scans, pushes to ECR, asks for approval, deploys to EKS
 ```
 Manual alternative (build and push `docker/Dockerfile.app` → `socpilot/app`, `docker/Dockerfile.dashboard`
 → `socpilot/web` in ECR), then:
@@ -78,11 +77,10 @@ Also keep `DASHBOARD_PASSWORD` set — it protects the report API with HTTP Basi
 ## Day-2
 | Task | How |
 |---|---|
-| Release a new version | `git tag vX.Y.Z && git push --tags` |
+| Release a new version | `git tag vX.Y.Z && git push --tags`, then click Deploy at the approval prompt in Jenkins |
 | Roll back | `kubectl -n socpilot rollout undo deploy/siem-server` |
 | Scale manually | `kubectl -n socpilot scale deploy/siem-server --replicas=4` (HPA normally does it) |
 | Logs | `kubectl -n socpilot logs deploy/siem-server -f` |
-| Add approval gate for prod | GitHub → Settings → Environments → `production` → required reviewers |
 | Tear down | `kubectl delete -k k8s` (delete the LoadBalancers first), then `terraform destroy` |
 
 ## Known limitations (deliberate, to keep it simple)

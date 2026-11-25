@@ -42,14 +42,14 @@ No Groq key? It still works — SOCPilot falls back to rule-based reasoning and 
 | `agent/socpilot_agent.py` | Single-file log-forwarding agent for monitored hosts (stdlib only) |
 | `dashboard/`, `site/` | Dashboard API/UI, product website and setup guide |
 | `docker/`, `docker-compose.yml` | Container images and the one-command local stack |
-| `terraform/` | AWS: VPC, EKS, EFS, ECR, GitHub OIDC role |
+| `terraform/` | AWS: VPC, EKS, EFS, ECR, Jenkins IAM role |
 | `k8s/` | Kubernetes manifests (replicas, autoscaling, probes, hardening) |
-| `.github/workflows/` | CI, DevSecOps scans, release + deploy |
+| `Jenkinsfile`, `jenkins/` | CI/CD pipeline (test, DevSecOps scans, build, deploy) and a ready-to-run Jenkins server |
 | `tests/` | Offline tests used by CI |
 
 ## Deploy to AWS
 
-See **[docs/deployment.md](docs/deployment.md)** — Terraform builds the network and cluster, GitHub Actions
+See **[docs/deployment.md](docs/deployment.md)** (and [docs/jenkins.md](docs/jenkins.md) for the CI/CD server) — Terraform builds the network and cluster, Jenkins
 ships images on every version tag.
 
 ## DevOps decisions — what is used, and why
@@ -57,12 +57,12 @@ ships images on every version tag.
 | Tool | Used? | Reason |
 |---|---|---|
 | Docker + Compose | ✅ | Reproducible runtime (PyTorch/Chroma are painful to install by hand); one-command local stack |
-| GitHub Actions | ✅ | Tests, security scans, image build, deploy — next to the code, no server to run |
-| DevSecOps (gitleaks, pip-audit, Trivy, CodeQL) | ✅ | A security product must not leak keys or ship known-vulnerable images |
+| Jenkins | ✅ | One pipeline (`Jenkinsfile`): tests, security scans, image build, ECR push, approval gate, EKS deploy. Self-hosted, so scans and deploy credentials stay in your network |
+| DevSecOps (gitleaks, pip-audit, Trivy) | ✅ | A security product must not leak keys or ship known-vulnerable images |
 | Terraform | ✅ | VPC + EKS + EFS + ECR is ~15 interdependent resources; code beats clicking |
 | AWS VPC | ✅ | Workers in private subnets; only load balancers are public |
 | Kubernetes (EKS) | ✅ | Replicas for the webhook receiver (alert bursts), autoscaling, rolling updates, self-healing |
-| Jenkins | ❌ | GitHub Actions already does everything needed; Jenkins would add a server to patch for no new capability |
+| GitHub Actions | ❌ | Replaced by Jenkins (one CI system is enough) |
 | Helm, service mesh, Argo CD | ❌ | Three workloads don't need them. Revisit if you add environments or teams |
 | Ingress controller / ALB | ❌ | Plain `LoadBalancer` services keep the cluster dependency-free; add an ALB + WAF later for TLS/WAF |
 

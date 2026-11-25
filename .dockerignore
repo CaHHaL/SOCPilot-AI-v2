@@ -1,5 +1,6 @@
 .git
-.github
+Jenkinsfile
+jenkins
 .claude
 .venv
 venv

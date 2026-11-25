@@ -167,7 +167,7 @@ kubectl -n socpilot get ingress</pre></div>
     <h2>DevOps where it pays for itself.</h2>
     <p class="sub">Every tool below earns its place. Things we deliberately didn't add are listed too.</p>
     <div class="grid g4" style="margin-bottom:28px">
-      <div class="card"><div class="num">CI</div><h3>Test on every push</h3><p>Lint, unit tests and a container build gate each pull request.</p></div>
+      <div class="card"><div class="num">CI</div><h3>Test on every push</h3><p>Lint, unit tests and a container build gate every commit.</p></div>
       <div class="card"><div class="num">SEC</div><h3>DevSecOps</h3><p>Secret scanning, dependency audit, image CVE scan and IaC scan on every change.</p></div>
       <div class="card"><div class="num">CD</div><h3>Tag → deploy</h3><p>A version tag builds, scans and publishes versioned images to the registry.</p></div>
       <div class="card"><div class="num">IaC</div><h3>All infra as code</h3><p>VPC, cluster, registry and storage reproducible with one <code>terraform apply</code>.</p></div>
@@ -177,12 +177,12 @@ kubectl -n socpilot get ingress</pre></div>
         <tr><th>Tool</th><th>Where</th><th>Why it's here</th></tr>
         <tr><td><b>Docker</b></td><td>Both images</td><td>Identical runtime on laptop, CI and cluster. The ML dependencies (PyTorch, ChromaDB) are painful to install by hand.</td></tr>
         <tr><td><b>Docker Compose</b></td><td>Local / single host</td><td>Starts the whole product with one command.</td></tr>
-        <tr><td><b>GitHub Actions</b></td><td>CI, security, release</td><td>Lives next to the code; free for this scale.</td></tr>
-        <tr><td><b>Trivy · gitleaks · pip-audit · CodeQL</b></td><td>Security workflow</td><td>Catches leaked keys, vulnerable packages and image CVEs before they ship — important for a security product.</td></tr>
+        <tr><td><b>Jenkins</b></td><td>CI/CD pipeline</td><td>One <code>Jenkinsfile</code> runs tests, security scans, image builds, ECR push, a manual approval gate and the EKS deploy. Self-hosted, so credentials stay in your network.</td></tr>
+        <tr><td><b>Trivy · gitleaks · pip-audit</b></td><td>Pipeline security stages</td><td>Catches leaked keys, vulnerable packages and image CVEs before they ship — important for a security product.</td></tr>
         <tr><td><b>Terraform</b></td><td>AWS</td><td>Repeatable VPC + EKS + ECR + EFS; the whole stack can be destroyed and rebuilt.</td></tr>
         <tr><td><b>AWS VPC</b></td><td>Network</td><td>Workers sit in private subnets; only the load balancer is public.</td></tr>
         <tr><td><b>Kubernetes</b></td><td>EKS</td><td>Replicas for the webhook server (alerts arrive in bursts), self-healing, rolling updates, autoscaling.</td></tr>
-        <tr><td class="skip"><b>Jenkins</b></td><td>Not used</td><td>GitHub Actions already covers CI/CD; a second CI server means a server to patch and secure for no extra capability.</td></tr>
+        <tr><td class="skip"><b>GitHub Actions</b></td><td>Not used</td><td>Replaced by Jenkins - one CI system is enough.</td></tr>
         <tr><td class="skip"><b>Helm / service mesh / GitOps</b></td><td>Not used</td><td>Plain Kustomize-ready manifests are enough for three workloads. Add Argo CD later if you run multiple environments.</td></tr>
       </table>
     </div>

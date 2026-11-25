@@ -20,9 +20,9 @@ output "ecr_web_repository" {
   value = aws_ecr_repository.images["web"].repository_url
 }
 
-output "github_actions_role_arn" {
-  description = "Set as the AWS_ROLE_ARN repository variable in GitHub."
-  value       = var.github_repo == "" ? null : aws_iam_role.github_actions[0].arn
+output "jenkins_instance_profile" {
+  description = "Attach to the EC2 instance that runs Jenkins."
+  value       = var.create_jenkins_role ? aws_iam_instance_profile.jenkins[0].name : null
 }
 
 output "vpc_id" {

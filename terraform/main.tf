@@ -68,10 +68,10 @@ module "eks" {
     }
   }
 
-  # CI/CD role (GitHub Actions via OIDC) may deploy to the cluster.
-  access_entries = var.github_repo == "" ? {} : {
-    github_actions = {
-      principal_arn = aws_iam_role.github_actions[0].arn
+  # CI/CD role (Jenkins) may deploy to the cluster.
+  access_entries = !var.create_jenkins_role ? {} : {
+    jenkins = {
+      principal_arn = aws_iam_role.jenkins[0].arn
       policy_associations = {
         admin = {
           policy_arn   = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
@@ -194,54 +194,33 @@ resource "aws_ecr_lifecycle_policy" "images" {
   })
 }
 
-# ── GitHub Actions -> AWS (OIDC, no long-lived keys) ──────────────────────────
-resource "aws_iam_openid_connect_provider" "github" {
-  count          = var.github_repo != "" && var.create_github_oidc_provider ? 1 : 0
-  url            = "https://token.actions.githubusercontent.com"
-  client_id_list = ["sts.amazonaws.com"]
-  # AWS validates GitHub's certificate chain itself; this value is required by the API but not used.
-  thumbprint_list = ["6938fd4d98bab03faadb97b34396831e3780aea1"]
-}
-
-data "aws_iam_openid_connect_provider" "github" {
-  count = var.github_repo != "" && !var.create_github_oidc_provider ? 1 : 0
-  url   = "https://token.actions.githubusercontent.com"
-}
-
-locals {
-  github_oidc_arn = var.github_repo == "" ? "" : (
-    var.create_github_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
-  )
-}
-
-resource "aws_iam_role" "github_actions" {
-  count = var.github_repo == "" ? 0 : 1
-  name  = "${var.name}-github-actions"
+# ── Jenkins -> AWS (instance role, no long-lived keys) ────────────────────────
+# Run Jenkins on an EC2 instance launched with this instance profile; it then gets
+# short-lived credentials automatically and the pipeline needs no AWS secrets.
+resource "aws_iam_role" "jenkins" {
+  count = var.create_jenkins_role ? 1 : 0
+  name  = "${var.name}-jenkins"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
-      Action    = "sts:AssumeRoleWithWebIdentity"
-      Principal = { Federated = local.github_oidc_arn }
-      Condition = {
-        StringEquals = { "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com" }
-        # Only release tags and the "production" environment of THIS repo can assume the role.
-        StringLike = {
-          "token.actions.githubusercontent.com:sub" = [
-            "repo:${var.github_repo}:ref:refs/tags/v*",
-            "repo:${var.github_repo}:environment:production",
-          ]
-        }
-      }
+      Action    = "sts:AssumeRole"
+      Principal = { Service = "ec2.amazonaws.com" }
     }]
   })
 }
 
-resource "aws_iam_role_policy" "github_actions" {
-  count = var.github_repo == "" ? 0 : 1
+resource "aws_iam_instance_profile" "jenkins" {
+  count = var.create_jenkins_role ? 1 : 0
+  name  = "${var.name}-jenkins"
+  role  = aws_iam_role.jenkins[0].name
+}
+
+resource "aws_iam_role_policy" "jenkins" {
+  count = var.create_jenkins_role ? 1 : 0
   name  = "ecr-push-and-eks-describe"
-  role  = aws_iam_role.github_actions[0].id
+  role  = aws_iam_role.jenkins[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"

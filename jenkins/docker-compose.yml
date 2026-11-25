@@ -1,0 +1,20 @@
+# Jenkins CI/CD server for SOCPilot:   cd jenkins && docker compose up -d --build
+# UI: http://localhost:8081   (first login password: docker compose exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword)
+name: socpilot-jenkins
+
+services:
+  jenkins:
+    build: .
+    image: socpilot-jenkins:local
+    restart: unless-stopped
+    user: root # needed to use the Docker socket; use a dedicated build host in production
+    ports:
+      - "8081:8080" # 8080 is taken by the SOCPilot dashboard
+    environment:
+      JAVA_OPTS: -Djenkins.install.runSetupWizard=true
+    volumes:
+      - jenkins-home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  jenkins-home:

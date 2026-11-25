@@ -6,7 +6,7 @@ resources:
   - siem-server.yaml
   - dashboard.yaml
 # Placeholders in the manifests ("socpilot-app", "socpilot-web") are replaced here.
-# The release workflow runs `kustomize edit set image`; for a manual first deploy see docs/deployment.md.
+# The Jenkins pipeline runs `kustomize edit set image`; for a manual first deploy see docs/deployment.md.
 images:
   - name: socpilot-app
     newName: socpilot-app
