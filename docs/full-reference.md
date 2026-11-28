@@ -1,3 +1,5 @@
+> **Archived reference.** This is the original, detailed write-up of SOCPilot v2. It is still useful for the architecture and design background, but some install steps are superseded (Docker Compose, the shared Chroma server, `.example.env`, the Jenkins/Terraform/Kubernetes delivery). For current instructions use the [README](../README.md), the [user guide](user-guide.md), [deployment.md](deployment.md) and [jenkins.md](jenkins.md).
+
 <div align="center">
 
 # 🛡️ SOCPilot AI

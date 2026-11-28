@@ -19,19 +19,26 @@ Wazuh Manager → HTTP POST → SOCPilot Webhook → SOCPilot Investigation → 
 - Wazuh Manager installed and running
 - SOCPilot AI installed and configured (`.env` with API keys)
 - SOCPilot server reachable from the Wazuh Manager host
-- `fastapi` and `uvicorn` installed (`pip install -r requirements.txt`)
+- Docker with Compose (recommended), or Python with `pip install -r requirements.txt`
 
 ---
 
 ## Step 1: Start the SOCPilot SIEM Server
 
-On the machine running SOCPilot, start the webhook server:
+On the machine running SOCPilot, start the whole stack with Docker (the webhook server listens on port 8000):
+
+```bash
+cp .example.env .env        # set WAZUH_WEBHOOK_TOKEN (openssl rand -hex 24) and GROQ_API_KEY
+docker compose up -d --build
+```
+
+Without Docker, run only the webhook server:
 
 ```bash
 uvicorn siem_server:app --host 0.0.0.0 --port 8000
 ```
 
-Or for production (with multiple workers):
+Or with multiple workers:
 
 ```bash
 uvicorn siem_server:app --host 0.0.0.0 --port 8000 --workers 2
@@ -48,7 +55,7 @@ Expected response:
 {
   "status": "ok",
   "service": "SOCPilot SIEM Integration Server",
-  "supported_siems": ["wazuh"]
+  "supported_siems": ["generic", "wazuh"]
 }
 ```
 
@@ -209,7 +216,7 @@ Expected response:
 ls -lt reports/
 ```
 
-A new `RPT-*.md` and `RPT-*.json` file should appear within ~30 seconds.
+A new `RPT-*.md` and `RPT-*.json` file should appear within ~30 seconds. With Docker they are in the `reports` volume; the quickest way to see them is the dashboard at `http://<SOCPILOT_HOST>:8080/dashboard`.
 
 ---
 
@@ -220,7 +227,7 @@ A new `RPT-*.md` and `RPT-*.json` file should appear within ~30 seconds.
 | `SIEM_SERVER_HOST` | `0.0.0.0` | Bind address for the webhook server |
 | `SIEM_SERVER_PORT` | `8000` | Port for the webhook server |
 | `WAZUH_MIN_ALERT_LEVEL` | `5` | Minimum Wazuh rule level to investigate (1–15) |
-| `WAZUH_WEBHOOK_TOKEN` | *(empty)* | Bearer token for webhook auth. Empty = no auth |
+| `WAZUH_WEBHOOK_TOKEN` | *(empty)* | Bearer token for webhook auth. Empty (or a template placeholder) = no auth |
 
 ---
 

@@ -77,5 +77,16 @@ uvicorn dashboard.api_server:app --port 8080          # dashboard + website
 pytest tests -q
 ```
 
+## Documentation
+
+| Document | Read it to |
+|---|---|
+| [docs/user-guide.md](docs/user-guide.md) | Start SOCPilot, connect machines, use the dashboard, troubleshoot |
+| [docs/deployment.md](docs/deployment.md) | Deploy to AWS with Terraform and Kubernetes |
+| [docs/jenkins.md](docs/jenkins.md) | Set up and use the CI/CD pipeline |
+| [docs/wazuh_setup.md](docs/wazuh_setup.md) | Connect a Wazuh manager |
+| [project_documentation.md](project_documentation.md) | Overview, design decisions and viva talking points |
+| [docs/report/](docs/report/) | Project report (Word and PDF) |
+
 More background: [docs/full-reference.md](docs/full-reference.md) (original deep-dive),
 [docs/wazuh_setup.md](docs/wazuh_setup.md) (Wazuh integration).

@@ -45,33 +45,31 @@ The project is modeled as a state machine where a central `State` dictionary is 
 
 ## 4. How to Use It (Setup & Configuration)
 
-### Step 1: Install Dependencies
+The quickest way is Docker. For full instructions see [docs/user-guide.md](docs/user-guide.md).
+
+### Option A: Docker Compose (recommended)
+```bash
+cp .example.env .env      # set GROQ_API_KEY, WAZUH_WEBHOOK_TOKEN, DASHBOARD_PASSWORD
+docker compose up -d --build
+```
+Website and dashboard: `http://localhost:8080` (setup guide at `/setup`). Webhook server: `http://localhost:8000`. The knowledge base is loaded automatically.
+
+### Option B: Run locally with Python
 ```bash
 pip install -r requirements.txt
+cp .example.env .env      # then fill in the keys
+python setup_rag.py       # one-time: load the knowledge base into ChromaDB
+python main.py --file test_alert.txt
 ```
 
-### Step 2: Configure API Keys
-Copy `.env.example` to `.env` and fill in the keys.
-*   **GROQ_API_KEY** (Required): Get a free key at [console.groq.com](https://console.groq.com).
-*   **ABUSEIPDB_API_KEY** (Optional): Get a free key at [abuseipdb.com](https://www.abuseipdb.com/).
-*   **VIRUSTOTAL_API_KEY** (Optional): Get a free key at [virustotal.com](https://www.virustotal.com/).
-*   *(Note: The system fails gracefully. If you don't provide threat intel keys, it returns mock data so the pipeline still runs).*
+### API keys (all in `.env`)
+*   **GROQ_API_KEY** (recommended): free key at [console.groq.com](https://console.groq.com). Without it SOCPilot runs in an offline rule-based mode.
+*   **ABUSEIPDB_API_KEY**, **VIRUSTOTAL_API_KEY**, **NVD_API_KEY** (optional): without them the lookups return mock data so the pipeline still runs.
+*   **WAZUH_WEBHOOK_TOKEN**: bearer token that agents and SIEMs must send. Set it.
+*   **DASHBOARD_PASSWORD**: protects the report API.
 
-### Step 3: Initialize the RAG Database
-Run this script once to embed the cybersecurity knowledge base into ChromaDB:
-```bash
-python setup_rag.py
-```
-
-### Step 4: Run an Investigation
-Run an alert inline:
-```bash
-python main.py --alert "Suspicious PowerShell execution on HR-PC-21 by john. Source IP: 185.120.33.8. Command: powershell -enc SQBmAC..."
-```
-Or run an alert from a text file:
-```bash
-python main.py --file raw_alert.txt
-```
+### Delivery and deployment
+The project also contains the DevOps setup: Docker images, a Jenkins pipeline (`Jenkinsfile`), Terraform for AWS (`terraform/`) and Kubernetes manifests (`k8s/`). See [README.md](README.md), [docs/deployment.md](docs/deployment.md) and [docs/jenkins.md](docs/jenkins.md).
 
 ---
 
@@ -90,6 +88,15 @@ If you are asked about this project in an interview, focus on these engineering 
 
 > **"How does the memory work?"**
 > "It uses a dual-memory architecture. Short-term memory uses LangGraph's `MemorySaver` to checkpoint the state so I can ask follow-up questions in the same thread. Long-term memory uses `ChromaDB` to store completed SOC reports as embeddings, allowing the agent to automatically pull up similar historical incidents on future runs."
+
+> **"Why did you run ChromaDB as a separate server?"**
+> "A file-based Chroma store can only be opened by one process. To run several webhook-server replicas behind a load balancer they all need one shared database, so Chroma runs as its own service and the code switches mode with the `CHROMA_HOST` variable."
+
+> **"Why Jenkins, Terraform and Kubernetes — and what did you leave out?"**
+> "Jenkins runs one pipeline: tests, secret/dependency/image scans, build, ECR push, a manual approval and the EKS deploy. Terraform makes the VPC, EKS, EFS and ECR reproducible. Kubernetes gives replicas, autoscaling and rolling updates for alert bursts. I left out Helm, a service mesh and GitOps because three workloads do not need them."
+
+> **"How is the delivery secured?"**
+> "gitleaks, pip-audit and Trivy run on every build, images run as non-root with dropped capabilities, ECR tags are immutable, AWS access uses an instance profile instead of stored keys, and production deploys need a manual approval."
 
 ---
 
