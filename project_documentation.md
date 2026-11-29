@@ -69,7 +69,7 @@ python main.py --file test_alert.txt
 *   **DASHBOARD_PASSWORD**: protects the report API.
 
 ### Delivery and deployment
-The project also contains the DevOps setup: Docker images, a Jenkins pipeline (`Jenkinsfile`), Terraform for AWS (`terraform/`) and Kubernetes manifests (`k8s/`). See [README.md](README.md), [docs/deployment.md](docs/deployment.md) and [docs/jenkins.md](docs/jenkins.md).
+The project also contains the DevOps setup: Docker images, a Jenkins pipeline (`Jenkinsfile`, triggered by every push), Terraform that creates the whole AWS environment and the Jenkins server with one command (`terraform/`), and Kubernetes manifests (`k8s/`). See [README.md](README.md), [docs/deployment.md](docs/deployment.md) and [docs/jenkins.md](docs/jenkins.md).
 
 ---
 
@@ -93,7 +93,7 @@ If you are asked about this project in an interview, focus on these engineering 
 > "A file-based Chroma store can only be opened by one process. To run several webhook-server replicas behind a load balancer they all need one shared database, so Chroma runs as its own service and the code switches mode with the `CHROMA_HOST` variable."
 
 > **"Why Jenkins, Terraform and Kubernetes — and what did you leave out?"**
-> "Jenkins runs one pipeline: tests, secret/dependency/image scans, build, ECR push, a manual approval and the EKS deploy. Terraform makes the VPC, EKS, EFS and ECR reproducible. Kubernetes gives replicas, autoscaling and rolling updates for alert bursts. I left out Helm, a service mesh and GitOps because three workloads do not need them."
+> "One `terraform apply` creates the VPC, EKS, EFS, ECR and a Jenkins server that configures itself from code (JCasC). From then on every `git push` triggers one Jenkins pipeline: tests, secret/dependency/image scans, build, ECR push, EKS rolling deploy, health check and automatic rollback. Kubernetes gives replicas, autoscaling and rolling updates for alert bursts. I left out Helm, a service mesh and GitOps because three workloads do not need them."
 
 > **"How is the delivery secured?"**
 > "gitleaks, pip-audit and Trivy run on every build, images run as non-root with dropped capabilities, ECR tags are immutable, AWS access uses an instance profile instead of stored keys, and production deploys need a manual approval."

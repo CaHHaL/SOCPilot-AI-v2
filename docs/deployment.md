@@ -1,91 +1,95 @@
-# Deploying SOCPilot to AWS (Terraform + EKS)
+# Deploying SOCPilot to AWS (one Terraform command)
 
-> Status: the Terraform validates (`terraform validate`) and the manifests render, but this path has
-> **not been applied to a live AWS account** by the author. Expect to tweak things on first run, and
-> run `terraform plan` before `apply`.
+> Everything below is created by `terraform apply` and removed by `terraform destroy`.
+> The pipeline and infrastructure code are validated (`terraform validate`/`plan`, Groovy syntax, manifest rendering);
+> run them once and read the Jenkins log if something needs adjusting for your account.
 
-**What you get:** a VPC with private worker subnets, an EKS cluster (2 nodes), an encrypted EFS
-filesystem for shared reports, ECR repositories, and an IAM role for the Jenkins server.
-**Cost (us-east-1, approx.):** EKS control plane ~$73/mo + 2× t3.large ~$120/mo + NAT ~$32/mo + 2 load
-balancers ~$32/mo. If that is more than you need, use Docker Compose on a single EC2 instance instead.
+**What you get**
 
 ```
-Internet ─► NLB :80  ─► dashboard   (2 pods, read-only reports) ──┐
-Internet ─► NLB :8000 ─► siem-server (2–6 pods, HPA) ─────────────┼─► EFS (reports, shared RWX)
-                              └──────► chroma (1 pod, EBS gp3)     │
-          ECR ◄── Jenkins (instance role)                          │
-          └────────────── all in private subnets of one VPC ───────┘
+You ── terraform apply ─► VPC · EKS cluster · EFS · ECR · Jenkins server (EC2) · namespace · storage · secrets
+GitHub ── push ─► Jenkins ─► test ► scan ► build ► scan ► push to ECR ► deploy to EKS ► health check
+Internet ─► Load balancer :80   ─► dashboard + website (2 pods)
+Internet ─► Load balancer :8000 ─► webhook server (2–6 pods, autoscaled) ─► ChromaDB (EBS) · reports (EFS)
 ```
 
-## Prerequisites
-AWS account + CLI logged in, Terraform ≥ 1.6, kubectl, Docker, a GitHub repo for this code.
+Cost while running is roughly USD 0.35/hour (EKS control plane, 2 × t3.large nodes, Jenkins t3.large, NAT gateway, 2 load balancers) — `terraform destroy` stops it.
 
-## 1. Create the infrastructure (~15 min)
+## Prerequisites (you already have them)
+AWS CLI logged in (`aws sts get-caller-identity` works), Terraform ≥ 1.6, Git. Nothing else — Docker and kubectl run on the Jenkins server.
+
+## 1. Put the code on GitHub
+Jenkins clones the repository, so the code must be pushed first:
+
+```bash
+git push origin main
+```
+Using a different repository or a private one? Set `repo_url` (and `github_token` for private repos) — see `terraform/terraform.tfvars.example`.
+
+## 2. Create everything
 ```bash
 cd terraform
-cp terraform.tfvars.example terraform.tfvars   # set admin_cidrs
 terraform init
-terraform plan
-terraform apply
+terraform apply          # type "yes"; takes about 20 minutes
+```
+No variables are required. Terraform detects your public IP and allows only that address to reach Jenkins, the Kubernetes API and the dashboard. Optional: `-var groq_api_key=gsk_...` for real LLM reasoning in the deployed app.
+
+When it finishes, Terraform prints the Jenkins URL. The Jenkins server boots, builds itself and **starts the first pipeline run on its own** (allow ~5 minutes for Jenkins to come up and ~15 minutes for the first build, which compiles the PyTorch image).
+
+```bash
+terraform output jenkins_url
+terraform output -raw jenkins_admin_password     # login: admin
 ```
 
-## 2. Connect kubectl and create storage classes
+## 3. Watch the pipeline and open the product
+Open the Jenkins URL, log in, open the **socpilot** job. The stages are: Checkout → Test → Security scans → Validate IaC → Build images → Scan images → Smoke test → Push to ECR → Deploy to EKS → Verify. The last lines of the build log print:
+
+```
+ Website    : http://<load-balancer>/
+ Dashboard  : http://<load-balancer>/dashboard   (user admin)
+ Setup guide: http://<load-balancer>/setup
+ Webhook    : http://<load-balancer>:8000
+```
+Dashboard password: `terraform output -raw dashboard_password`. Webhook token: `terraform output -raw webhook_token`. A test alert is sent automatically, so the dashboard already shows a report.
+
+## 4. Push → build → deploy
+Change anything, then:
+
+```bash
+git add -A && git commit -m "change" && git push
+```
+Jenkins notices the push within 2 minutes (it polls GitHub) and runs the whole pipeline; the new version is rolled out with zero downtime and rolled back automatically if the rollout fails. For instant builds add the webhook shown by `terraform output github_webhook_url` in GitHub → Settings → Webhooks (content type JSON, push events).
+
+## 5. Show the cluster (optional)
 ```bash
 $(terraform output -raw configure_kubectl)
-cd ..
-sed "s/fs-REPLACE_ME/$(terraform -chdir=terraform output -raw efs_file_system_id)/" \
-  k8s/bootstrap/storage.yaml | kubectl apply -f -
+kubectl -n socpilot get pods,svc,hpa
+kubectl -n socpilot scale deploy/siem-server --replicas=4
+kubectl -n socpilot rollout undo deploy/dashboard
 ```
 
-## 3. Put your secrets in the cluster
+## 6. Remove everything
 ```bash
-kubectl create namespace socpilot
-kubectl -n socpilot create secret generic socpilot-secrets \
-  --from-literal=GROQ_API_KEY=gsk_... \
-  --from-literal=ABUSEIPDB_API_KEY= --from-literal=VIRUSTOTAL_API_KEY= --from-literal=NVD_API_KEY= \
-  --from-literal=WAZUH_WEBHOOK_TOKEN=$(openssl rand -hex 24) \
-  --from-literal=DASHBOARD_PASSWORD=$(openssl rand -base64 18)
+terraform destroy        # type "yes"; about 15 minutes
 ```
-Secrets are never in git. (To manage them declaratively later, look at External Secrets + AWS Secrets Manager.)
+Terraform deletes the namespace first (which removes the load balancers and volumes Jenkins created), then the cluster, network and registry. If your public IP changed since the apply, run `terraform apply` once first so Terraform can reach the cluster.
 
-## 4. First deployment (images)
-Easiest: let Jenkins do it. Set up the server with [docs/jenkins.md](jenkins.md), then:
-```bash
-git tag v0.1.0 && git push origin v0.1.0     # Jenkins builds, scans, pushes to ECR, asks for approval, deploys to EKS
-```
-Manual alternative (build and push `docker/Dockerfile.app` → `socpilot/app`, `docker/Dockerfile.dashboard`
-→ `socpilot/web` in ECR), then:
-```bash
-cd k8s
-kustomize edit set image socpilot-app=<acct>.dkr.ecr.<region>.amazonaws.com/socpilot/app:v0.1.0 \
-                         socpilot-web=<acct>.dkr.ecr.<region>.amazonaws.com/socpilot/web:v0.1.0
-kubectl apply -k .
-```
+## How the pieces fit
+| Component | Created by | Notes |
+|---|---|---|
+| VPC, subnets, NAT | `terraform/main.tf` | Nodes in private subnets, load balancers public |
+| EKS cluster + nodes | `terraform/main.tf` | Kubernetes 1.31, 2 × t3.large, EBS and EFS CSI drivers |
+| EFS (reports), ECR (images) | `terraform/main.tf` | ECR tags are immutable; repos are force-deleted on destroy |
+| Jenkins server | `terraform/jenkins.tf` | EC2 + Elastic IP; instance role, no AWS keys |
+| Jenkins configuration | `jenkins/casc.yaml` | Admin user, the `socpilot` job, GitHub trigger and polling |
+| Namespace, storage classes, secrets | `terraform/k8s_bootstrap.tf` | Random webhook token and dashboard password |
+| Application | `k8s/` via the `Jenkinsfile` | Deployed by Jenkins on every push |
 
-## 5. Find your URLs
-```bash
-kubectl -n socpilot get svc dashboard siem-server     # EXTERNAL-IP column
-```
-Webhook for agents/SIEM: `http://<siem-server EXTERNAL-IP>:8000`. Dashboard: `http://<dashboard EXTERNAL-IP>`.
-
-## 6. Lock down the dashboard (important)
-The dashboard Service ships with `loadBalancerSourceRanges: 203.0.113.0/24` (a placeholder nobody can
-use). Replace it in `k8s/dashboard.yaml` with your office/VPN CIDR and redeploy. For HTTPS, attach an ACM
-certificate with the commented annotations in the same file and point a DNS record at the load balancer.
-Also keep `DASHBOARD_PASSWORD` set — it protects the report API with HTTP Basic auth.
-
-## Day-2
-| Task | How |
+## Troubleshooting
+| Symptom | Fix |
 |---|---|
-| Release a new version | `git tag vX.Y.Z && git push --tags`, then click Deploy at the approval prompt in Jenkins |
-| Roll back | `kubectl -n socpilot rollout undo deploy/siem-server` |
-| Scale manually | `kubectl -n socpilot scale deploy/siem-server --replicas=4` (HPA normally does it) |
-| Logs | `kubectl -n socpilot logs deploy/siem-server -f` |
-| Tear down | `kubectl delete -k k8s` (delete the LoadBalancers first), then `terraform destroy` |
-
-## Known limitations (deliberate, to keep it simple)
-- **Reports on disk (EFS).** Fine up to many thousands of reports; move to S3/RDS if you need search at scale.
-- **ChromaDB is single-replica.** Its pod restarting briefly pauses *new* investigations from using memory/RAG; EBS keeps the data.
-- **Investigations run in-process.** A pod killed mid-investigation loses that one report (the 120 s grace period covers normal rollouts). A queue (SQS) would fix this if alert volume demands it.
-- **HTTP by default.** Add an ACM cert (see step 6) before exposing anything beyond a lab.
-- **Single NAT gateway.** One AZ's NAT outage affects egress (threat-intel lookups); set `one_nat_gateway_per_az` for production.
+| Jenkins URL not reachable | Wait ~5 minutes after apply; check `/var/log/jenkins-bootstrap.log` via the AWS console → EC2 → Connect → Session Manager. Your IP must match the one detected at apply time |
+| First pipeline run failed | Open it in Jenkins → Console Output; fix and click **Build with Parameters**, or push again |
+| Security stage shows yellow | Findings are reported but not blocking; tick `STRICT_SECURITY` to make them fail the build |
+| Dashboard unreachable | The load balancer allows only your IP and the Jenkins server; add networks with `extra_cidrs` and re-run `terraform apply`, then push |
+| `terraform destroy` slow or stuck on the namespace | Load balancers take several minutes to delete; wait, then re-run destroy |

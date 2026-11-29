@@ -1,64 +1,52 @@
 # CI/CD with Jenkins
 
-> Status: the `Jenkinsfile`, `jenkins/Dockerfile` and compose file are written and the compose file parses,
-> but the Jenkins image and pipeline have **not been run** by the author yet. Expect small fixes on first run.
+Jenkins is created and configured **automatically** by `terraform apply` (see [deployment.md](deployment.md)). You do not install or click anything: the server boots, configures itself from `jenkins/casc.yaml`, runs the first build and then builds and deploys on every push to GitHub.
 
-## What the pipeline does (`Jenkinsfile`)
+## The pipeline (`Jenkinsfile`)
 
-| Stage | Runs on | What |
+| Stage | What happens | Blocks the build? |
 |---|---|---|
-| Test | every commit | `ruff` + `pytest` (offline, no LLM calls) |
-| Security scans | every commit | gitleaks (secrets), pip-audit (dependencies), Trivy (Dockerfile / Terraform / K8s misconfig) — in parallel |
-| Validate IaC | every commit | `terraform fmt/validate`, `kubectl kustomize`, `docker compose config` |
-| Build images | every commit | `socpilot-app`, `socpilot-web` |
-| Scan images | every commit | Trivy fails the build on a fixable CRITICAL CVE |
-| Smoke test | every commit | containers start and answer `/healthz` |
-| Push to ECR | **version tags only** (`v1.2.3`) | tags and pushes both images |
-| Approve | version tags only | a human clicks **Deploy** in Jenkins |
-| Deploy to EKS | version tags only | `kustomize edit set image` → `kubectl apply -k` → wait for rollout |
+| Checkout | Clone the repo, tag images `<commit>-<build number>` | — |
+| Test | `ruff` + `pytest` (19 offline tests) | Yes |
+| Security scans (parallel) | gitleaks (secrets), pip-audit (dependencies), Trivy (Dockerfiles, Terraform, Kubernetes) | Report only* |
+| Validate IaC | `terraform fmt/validate`, `kubectl kustomize`, `docker compose config` | Yes |
+| Build images | `socpilot-app` (engine), `socpilot-web` (dashboard/website) | Yes |
+| Scan images | Trivy image scan for fixable CRITICAL CVEs | Report only* |
+| Smoke test | Start both containers, call `/healthz` | Yes |
+| Push to ECR | Immutable tags in `socpilot/app` and `socpilot/web` | Yes |
+| Approve deploy | Optional manual click (`REQUIRE_APPROVAL`) | — |
+| Deploy to EKS | Wait for Terraform's bootstrap, `kustomize edit set image`, `kubectl apply -k`, restrict dashboard load balancer to trusted IPs, wait for rollout — **automatic rollback** if it fails | Yes |
+| Verify | Wait for load balancers, call `/healthz` on both, send a test alert, print the URLs | Yes |
 
-## 1. Start Jenkins
-Locally (to try it) or on an EC2 instance (for real use):
+\*Findings turn the stage yellow but the build continues. Tick **STRICT_SECURITY** in *Build with Parameters* to make findings fail the build.
+
+## How a push triggers it
+`jenkins/casc.yaml` defines the job with two triggers: a GitHub push hook and polling every 2 minutes. Polling works with no extra setup (Jenkins reaches out to GitHub). For instant builds add the webhook URL printed by `terraform output github_webhook_url` to your repository (Settings → Webhooks → content type JSON → push events).
+
+## Build parameters
+| Parameter | Default | Meaning |
+|---|---|---|
+| `DEPLOY` | on | Push images and deploy; turn off for a test-only run |
+| `REQUIRE_APPROVAL` | off | Pause before deploying until someone clicks **Deploy** |
+| `STRICT_SECURITY` | off | Fail on scan findings |
+
+## Credentials
+- **AWS:** the Jenkins EC2 instance role (created by Terraform) lets it push to ECR and deploy to the cluster. No keys exist anywhere.
+- **Jenkins login:** `admin` / `terraform output -raw jenkins_admin_password`.
+- **GitHub:** only needed for a private repository (`github_token` variable).
+
+## Try it locally (without AWS)
 ```bash
-cd jenkins
-docker compose up -d --build
-docker compose exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+cd jenkins && docker compose up -d --build     # http://localhost:8081, login admin / admin
 ```
-Open http://localhost:8081, paste the password, choose **Select plugins to install → None** (the needed
-plugins are already baked in), and create an admin user.
-
-> The container mounts the host's Docker socket so the pipeline can build images. That is root-equivalent on
-> the host, so run Jenkins on a dedicated build machine, not on a machine that holds other things you care about.
-
-## 2. Give Jenkins AWS access (only needed for the ECR/EKS stages)
-**Recommended — EC2 instance profile (no stored keys).** `terraform apply` already created it
-(`terraform output jenkins_instance_profile`). Launch the Jenkins EC2 instance (t3.medium, 30 GB disk,
-Docker installed) with that profile attached. Nothing else to configure.
-
-**Lab alternative — static keys.** Create an IAM user limited to ECR push and `eks:DescribeCluster`, add it in
-Jenkins → Credentials as *Username with password* with ID `aws-creds` (username = access key id,
-password = secret key), and tick **USE_STATIC_AWS_KEYS** when running the job. You must also grant that
-IAM user access to the EKS cluster (an EKS access entry).
-
-## 3. Create the job
-1. Jenkins → **New Item → Multibranch Pipeline**, name `socpilot`.
-2. **Branch Sources → Git** (or GitHub) → your repository URL (+ credentials if private).
-3. **Behaviours** → add **Discover tags**.
-4. Save. Jenkins scans the repo and builds each branch; it also polls every 5 minutes, so no public webhook is needed
-   (add a webhook later for instant builds).
-
-## 4. Ship a release
-```bash
-git tag v0.1.0 && git push origin v0.1.0
-```
-Jenkins builds the tag, pushes to ECR, pauses at **Approve production deploy** (click *Deploy* in the stage view),
-then rolls out to EKS. The first AWS-side setup (cluster, secrets, storage classes) is in [deployment.md](deployment.md).
+The test, scan, build and smoke-test stages run; set `DEPLOY` off in *Build with Parameters* because there is no AWS account behind it.
 
 ## Troubleshooting
 | Symptom | Fix |
 |---|---|
-| `docker: permission denied` | Jenkins container must run as root with the socket mounted (the provided compose file does) |
-| Test stage slow the first time | It installs PyTorch (CPU) once; the venv is cached in `$JENKINS_HOME/venvs` afterwards |
-| `no basic auth credentials` on push | The `aws ecr get-login-password` step failed — check the instance profile / `aws-creds` |
-| `error: You must be logged in to the server` | The Jenkins role has no EKS access entry; re-run `terraform apply` (creates it) |
-| Trivy fails on a CVE with no fix | Add its ID to `.trivyignore` with a reason, or wait for the upstream fix |
+| `docker: permission denied` | The Jenkins container must run as root with the Docker socket mounted (the provided compose file does) |
+| First run slow | It installs CPU PyTorch and builds the engine image once; later runs reuse the cache |
+| `error: You must be logged in to the server` | Jenkins' role has no cluster access; re-run `terraform apply` (it creates the EKS access entry) |
+| `tag invalid: The image tag ... already exists` | ECR tags are immutable; each build has a new tag, so this means the same build was retried — start a new build |
+| Deploy stage waits a long time | On the first run it waits for Terraform's cluster bootstrap and for images to be pulled onto the nodes |
+| A scan stage is yellow | Findings were reported; open the stage log. Add accepted items to `.trivyignore` |

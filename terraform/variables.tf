@@ -1,7 +1,7 @@
 variable "region" {
   description = "AWS region to deploy into."
   type        = string
-  default     = "us-east-1"
+  default     = "ap-south-1"
 }
 
 variable "name" {
@@ -49,14 +49,61 @@ variable "node_desired_size" {
   default = 2
 }
 
-variable "admin_cidrs" {
-  description = "CIDRs allowed to reach the Kubernetes API (kubectl). Restrict this to your office/VPN."
-  type        = list(string)
-  default     = ["0.0.0.0/0"]
+# ── CI/CD source ──────────────────────────────────────────────────────────────
+variable "repo_url" {
+  description = "HTTPS URL of the GitHub repository Jenkins builds on every push."
+  type        = string
+  default     = "https://github.com/CaHHaL/SOCPilot-AI-v2.git"
 }
 
-variable "create_jenkins_role" {
-  description = "Create an IAM role + instance profile for a Jenkins server (ECR push, EKS deploy)."
-  type        = bool
-  default     = true
+variable "repo_branch" {
+  description = "Branch that triggers the pipeline."
+  type        = string
+  default     = "main"
+}
+
+variable "github_token" {
+  description = "Only for a PRIVATE repository: a GitHub personal access token with read access."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "jenkins_instance_type" {
+  description = "EC2 size of the Jenkins server (it builds a PyTorch image, so 8 GiB RAM is the minimum)."
+  type        = string
+  default     = "t3.large"
+}
+
+# ── Access ────────────────────────────────────────────────────────────────────
+variable "extra_cidrs" {
+  description = "Additional CIDRs (e.g. a classmate or lab network) allowed to reach the cluster API, Jenkins and the dashboard. Your own IP is added automatically."
+  type        = list(string)
+  default     = []
+}
+
+# ── Application secrets (all optional) ────────────────────────────────────────
+variable "groq_api_key" {
+  description = "Groq API key for LLM reasoning. Empty = offline rule-based mode."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "abuseipdb_api_key" {
+  type      = string
+  default   = ""
+  sensitive = true
+}
+
+variable "virustotal_api_key" {
+  type      = string
+  default   = ""
+  sensitive = true
+}
+
+variable "nvd_api_key" {
+  type      = string
+  default   = ""
+  sensitive = true
 }

@@ -1,0 +1,33 @@
+#!/bin/bash
+# Boot script for the Jenkins server (written by Terraform). Log: /var/log/jenkins-bootstrap.log
+set -euxo pipefail
+exec > >(tee /var/log/jenkins-bootstrap.log) 2>&1
+
+dnf install -y docker git
+systemctl enable --now docker
+
+# Docker Compose plugin
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -fsSL https://github.com/docker/compose/releases/download/v2.29.7/docker-compose-linux-x86_64 \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+# Fetch the project and start Jenkins (it configures itself from jenkins/casc.yaml)
+git clone --depth 1 --branch ${repo_branch} ${clone_url} /opt/socpilot
+cd /opt/socpilot/jenkins
+
+cat > .env <<'ENVEOF'
+JENKINS_PORT=8080
+JENKINS_ADMIN_PASSWORD=${admin_password}
+JENKINS_URL=${jenkins_url}/
+REPO_URL=${repo_url}
+REPO_BRANCH=${repo_branch}
+GITHUB_TOKEN=${github_token}
+AWS_REGION=${region}
+EKS_CLUSTER_NAME=${cluster_name}
+DASHBOARD_ALLOWED_CIDRS=${dashboard_cidrs}
+ENVEOF
+chmod 600 .env
+
+docker compose up -d --build
+echo "Jenkins bootstrap finished"

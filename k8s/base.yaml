@@ -1,13 +1,7 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: socpilot
-  labels:
-    pod-security.kubernetes.io/enforce: baseline
-    pod-security.kubernetes.io/warn: restricted
----
+# The "socpilot" namespace, the storage classes and the "socpilot-secrets" Secret are created
+# by Terraform (terraform/k8s_bootstrap.tf) before the pipeline deploys these manifests.
 # Non-secret settings. Secrets (API keys, tokens, dashboard password) live in the
-# "socpilot-secrets" Secret you create once - see docs/deployment.md.
+# "socpilot-secrets" Secret created by Terraform.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -28,7 +22,7 @@ metadata:
   namespace: socpilot
 spec:
   accessModes: [ReadWriteMany]
-  storageClassName: efs-sc # created by k8s/bootstrap/storage.yaml
+  storageClassName: efs-sc # created by terraform/k8s_bootstrap.tf
   resources:
     requests:
       storage: 5Gi # EFS is elastic; this value is only a placeholder

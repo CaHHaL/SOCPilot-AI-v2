@@ -47,22 +47,32 @@ No Groq key? It still works — SOCPilot falls back to rule-based reasoning and 
 | `Jenkinsfile`, `jenkins/` | CI/CD pipeline (test, DevSecOps scans, build, deploy) and a ready-to-run Jenkins server |
 | `tests/` | Offline tests used by CI |
 
-## Deploy to AWS
+## Deploy to AWS (one command)
 
-See **[docs/deployment.md](docs/deployment.md)** (and [docs/jenkins.md](docs/jenkins.md) for the CI/CD server) — Terraform builds the network and cluster, Jenkins
-ships images on every version tag.
+```bash
+git push origin main                              # Jenkins builds from GitHub
+cd terraform && terraform init && terraform apply # ~20 min: network, cluster, storage, registry, Jenkins
+```
+
+That single `terraform apply` creates the VPC, the EKS cluster, EFS storage, ECR registries **and a Jenkins
+server that configures itself**. Jenkins builds, scans, tests and deploys the product immediately, and then again
+on **every push to GitHub**. The Jenkins build log ends with the website and dashboard URLs. When you are done:
+`terraform destroy`. Details: [docs/deployment.md](docs/deployment.md) and [docs/jenkins.md](docs/jenkins.md).
+
+```
+git push ─► GitHub ─► Jenkins (EC2) ─► test ► scan ► build ► scan ► ECR ► EKS (rolling update, auto-rollback)
+```
 
 ## DevOps decisions — what is used, and why
 
 | Tool | Used? | Reason |
 |---|---|---|
 | Docker + Compose | ✅ | Reproducible runtime (PyTorch/Chroma are painful to install by hand); one-command local stack |
-| Jenkins | ✅ | One pipeline (`Jenkinsfile`): tests, security scans, image build, ECR push, approval gate, EKS deploy. Self-hosted, so scans and deploy credentials stay in your network |
+| Jenkins | ✅ | One pipeline (`Jenkinsfile`) triggered by every push: tests, security scans, image build and scan, ECR push, EKS deploy, health check and automatic rollback. Configured as code (JCasC) and created by Terraform |
 | DevSecOps (gitleaks, pip-audit, Trivy) | ✅ | A security product must not leak keys or ship known-vulnerable images |
-| Terraform | ✅ | VPC + EKS + EFS + ECR is ~15 interdependent resources; code beats clicking |
+| Terraform | ✅ | Creates the whole environment (VPC, EKS, EFS, ECR, Jenkins, cluster bootstrap: 91 resources) with one command and removes it with another |
 | AWS VPC | ✅ | Workers in private subnets; only load balancers are public |
 | Kubernetes (EKS) | ✅ | Replicas for the webhook receiver (alert bursts), autoscaling, rolling updates, self-healing |
-| GitHub Actions | ❌ | Replaced by Jenkins (one CI system is enough) |
 | Helm, service mesh, Argo CD | ❌ | Three workloads don't need them. Revisit if you add environments or teams |
 | Ingress controller / ALB | ❌ | Plain `LoadBalancer` services keep the cluster dependency-free; add an ALB + WAF later for TLS/WAF |
 

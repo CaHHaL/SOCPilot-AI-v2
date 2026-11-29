@@ -1,0 +1,71 @@
+# Jenkins Configuration as Code: Jenkins configures itself from this file at start-up,
+# so there is nothing to click. Values come from environment variables (see docker-compose.yml).
+jenkins:
+  systemMessage: "SOCPilot CI/CD - configured automatically (JCasC). Push to GitHub and the pipeline runs."
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "${JENKINS_ADMIN_PASSWORD:-admin}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+  globalNodeProperties:
+    - envVars:
+        env:
+          - key: "AWS_REGION"
+            value: "${AWS_REGION:-ap-south-1}"
+          - key: "EKS_CLUSTER_NAME"
+            value: "${EKS_CLUSTER_NAME:-socpilot}"
+          - key: "DASHBOARD_ALLOWED_CIDRS"
+            value: "${DASHBOARD_ALLOWED_CIDRS:-}"
+
+unclassified:
+  location:
+    url: "${JENKINS_URL:-http://localhost:8080/}"
+
+security:
+  globalJobDslSecurityConfiguration:
+    useScriptSecurity: false
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: "github"
+              description: "GitHub token (only used for private repositories)"
+              username: "x-access-token"
+              password: "${GITHUB_TOKEN:-unused}"
+
+jobs:
+  - script: >
+      def repo = System.getenv('REPO_URL') ?: 'https://github.com/CaHHaL/SOCPilot-AI-v2.git';
+      def repoBranch = System.getenv('REPO_BRANCH') ?: 'main';
+      def token = System.getenv('GITHUB_TOKEN');
+      pipelineJob('socpilot') {
+        description('Tests, scans, builds and deploys SOCPilot on every push to GitHub.');
+        triggers {
+          githubPush();
+          scm('H/2 * * * *');
+        }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote {
+                  url(repo);
+                  if (token) { credentials('github'); }
+                }
+                branch(repoBranch);
+              }
+            }
+            scriptPath('Jenkinsfile');
+            lightweight(false);
+          }
+        }
+      }
+      queue('socpilot');

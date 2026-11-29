@@ -1,8 +1,10 @@
+configuration-as-code
+job-dsl
 workflow-aggregator
 git
-github-branch-source
-pipeline-stage-view
+github
 credentials-binding
+pipeline-stage-view
 timestamper
 junit
 ws-cleanup

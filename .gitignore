@@ -28,3 +28,7 @@ _backup_*/
 tests/_reports/
 .pytest_cache/
 .ruff_cache/
+
+# Terraform plan files can contain secrets
+terraform/tfplan
+terraform/*.tfplan

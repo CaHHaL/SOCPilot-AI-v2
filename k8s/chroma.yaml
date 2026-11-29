@@ -46,7 +46,7 @@ spec:
         name: data
       spec:
         accessModes: [ReadWriteOnce]
-        storageClassName: gp3 # created by k8s/bootstrap/storage.yaml
+        storageClassName: gp3 # created by terraform/k8s_bootstrap.tf
         resources:
           requests:
             storage: 10Gi

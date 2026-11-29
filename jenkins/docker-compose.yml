@@ -1,5 +1,6 @@
-# Jenkins CI/CD server for SOCPilot:   cd jenkins && docker compose up -d --build
-# UI: http://localhost:8081   (first login password: docker compose exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword)
+# Jenkins CI/CD server for SOCPilot.
+#   On AWS:  Terraform starts this for you (jenkins/.env is generated) - nothing to run.
+#   Locally: cd jenkins && docker compose up -d --build   ->  http://localhost:8081  (admin / admin)
 name: socpilot-jenkins
 
 services:
@@ -7,11 +8,20 @@ services:
     build: .
     image: socpilot-jenkins:local
     restart: unless-stopped
-    user: root # needed to use the Docker socket; use a dedicated build host in production
+    user: root # needed to use the Docker socket; run it on a dedicated build host
     ports:
-      - "8081:8080" # 8080 is taken by the SOCPilot dashboard
+      - "${JENKINS_PORT:-8081}:8080"
     environment:
-      JAVA_OPTS: -Djenkins.install.runSetupWizard=true
+      JAVA_OPTS: -Djenkins.install.runSetupWizard=false
+      CASC_JENKINS_CONFIG: /usr/share/jenkins/ref/casc.yaml
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:-admin}
+      JENKINS_URL: ${JENKINS_URL:-http://localhost:8081/}
+      REPO_URL: ${REPO_URL:-https://github.com/CaHHaL/SOCPilot-AI-v2.git}
+      REPO_BRANCH: ${REPO_BRANCH:-main}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      EKS_CLUSTER_NAME: ${EKS_CLUSTER_NAME:-socpilot}
+      DASHBOARD_ALLOWED_CIDRS: ${DASHBOARD_ALLOWED_CIDRS:-}
     volumes:
       - jenkins-home:/var/jenkins_home
       - /var/run/docker.sock:/var/run/docker.sock

@@ -4,8 +4,16 @@ data "aws_availability_zones" "available" {
 
 data "aws_caller_identity" "current" {}
 
+# Your public IP, detected at apply time: it is allowed to reach the Kubernetes API,
+# the Jenkins UI and the dashboard. Nothing to configure.
+data "http" "my_ip" {
+  url = "https://checkip.amazonaws.com"
+}
+
 locals {
-  azs = slice(data.aws_availability_zones.available.names, 0, var.az_count)
+  azs         = slice(data.aws_availability_zones.available.names, 0, var.az_count)
+  my_cidr     = "${chomp(data.http.my_ip.response_body)}/32"
+  admin_cidrs = distinct(concat([local.my_cidr], var.extra_cidrs))
 }
 
 # ── Network ───────────────────────────────────────────────────────────────────
@@ -44,9 +52,23 @@ module "eks" {
   vpc_id     = module.vpc.vpc_id
   subnet_ids = module.vpc.private_subnets
 
+  # Public endpoint only for the person running Terraform (auto-detected IP); the Jenkins
+  # server inside the VPC uses the private endpoint.
   cluster_endpoint_public_access       = true
-  cluster_endpoint_public_access_cidrs = var.admin_cidrs
+  cluster_endpoint_public_access_cidrs = local.admin_cidrs
+  cluster_endpoint_private_access      = true
   enable_irsa                          = true
+
+  cluster_security_group_additional_rules = {
+    jenkins_to_api = {
+      description              = "Jenkins server to the Kubernetes API"
+      type                     = "ingress"
+      protocol                 = "tcp"
+      from_port                = 443
+      to_port                  = 443
+      source_security_group_id = aws_security_group.jenkins.id
+    }
+  }
 
   # Whoever runs `terraform apply` becomes cluster admin.
   enable_cluster_creator_admin_permissions = true
@@ -69,9 +91,9 @@ module "eks" {
   }
 
   # CI/CD role (Jenkins) may deploy to the cluster.
-  access_entries = !var.create_jenkins_role ? {} : {
+  access_entries = {
     jenkins = {
-      principal_arn = aws_iam_role.jenkins[0].arn
+      principal_arn = aws_iam_role.jenkins.arn
       policy_associations = {
         admin = {
           policy_arn   = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
@@ -169,7 +191,7 @@ resource "aws_ecr_repository" "images" {
   for_each             = toset(["app", "web"])
   name                 = "socpilot/${each.key}"
   image_tag_mutability = "IMMUTABLE" # a released tag can never be silently replaced
-  force_delete         = false
+  force_delete         = true        # lets `terraform destroy` remove the repos even though they hold images
 
   image_scanning_configuration {
     scan_on_push = true
@@ -191,58 +213,5 @@ resource "aws_ecr_lifecycle_policy" "images" {
       selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 15 }
       action       = { type = "expire" }
     }]
-  })
-}
-
-# ── Jenkins -> AWS (instance role, no long-lived keys) ────────────────────────
-# Run Jenkins on an EC2 instance launched with this instance profile; it then gets
-# short-lived credentials automatically and the pipeline needs no AWS secrets.
-resource "aws_iam_role" "jenkins" {
-  count = var.create_jenkins_role ? 1 : 0
-  name  = "${var.name}-jenkins"
-
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Action    = "sts:AssumeRole"
-      Principal = { Service = "ec2.amazonaws.com" }
-    }]
-  })
-}
-
-resource "aws_iam_instance_profile" "jenkins" {
-  count = var.create_jenkins_role ? 1 : 0
-  name  = "${var.name}-jenkins"
-  role  = aws_iam_role.jenkins[0].name
-}
-
-resource "aws_iam_role_policy" "jenkins" {
-  count = var.create_jenkins_role ? 1 : 0
-  name  = "ecr-push-and-eks-describe"
-  role  = aws_iam_role.jenkins[0].id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = "ecr:GetAuthorizationToken"
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart",
-          "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer",
-        ]
-        Resource = [for r in aws_ecr_repository.images : r.arn]
-      },
-      {
-        Effect   = "Allow"
-        Action   = "eks:DescribeCluster"
-        Resource = module.eks.cluster_arn
-      },
-    ]
   })
 }
