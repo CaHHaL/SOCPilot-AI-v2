@@ -83,7 +83,8 @@ def test_webhook_accepts_and_filters(siem):
     r = siem.post("/webhook/wazuh", json=WAZUH_ALERT, headers=AUTH)
     assert r.status_code == 202 and r.json()["thread_id"].startswith("wazuh-")
 
-    low = json.loads(json.dumps(WAZUH_ALERT)); low["rule"]["level"] = 2
+    low = json.loads(json.dumps(WAZUH_ALERT))
+    low["rule"]["level"] = 2
     r = siem.post("/webhook/wazuh", json=low, headers=AUTH)
     assert r.status_code == 200 and r.json()["status"] == "skipped"
 
@@ -172,3 +173,32 @@ def test_dashboard_basic_auth(dash, monkeypatch):
     # page shell, website, probes stay reachable
     assert dash.get("/dashboard").status_code == 200
     assert dash.get("/healthz").status_code == 200
+
+
+# ── report rendering ──────────────────────────────────────────────────────────
+def _sample_report(**over):
+    from socpilot.models.report_models import SOCReport
+    base = dict(
+        report_id="RPT-TEST-0001", alert_summary="Encoded PowerShell from external IP",
+        extracted_iocs={"ip_addresses": ["185.120.33.8"], "hostnames": ["HR-PC-21"], "domains": []},
+        risk_score=68, severity="HIGH", confidence_score=0.8, analyst_reasoning="Because.",
+        recommended_actions=["Isolate host", "Reset credentials"], escalation_required=True,
+    )
+    base.update(over)
+    return SOCReport(**base)
+
+
+def test_markdown_template_is_packaged_and_renders():
+    from socpilot.nodes.report_node import _render_markdown
+    assert (ROOT / "socpilot" / "reports" / "templates" / "report.md.j2").exists()
+    md = _render_markdown(_sample_report())
+    assert "185.120.33.8" in md and "HR-PC-21" in md          # IoCs listed
+    assert "No structured IoCs" not in md                      # regression: scoping bug
+    assert "1. Isolate host" in md and "2. Reset credentials" in md
+    assert not any(line.strip() == "1." for line in md.splitlines())   # regression: stray empty item
+
+
+def test_markdown_template_empty_iocs_message():
+    from socpilot.nodes.report_node import _render_markdown
+    md = _render_markdown(_sample_report(extracted_iocs={"ip_addresses": []}))
+    assert "No structured IoCs" in md

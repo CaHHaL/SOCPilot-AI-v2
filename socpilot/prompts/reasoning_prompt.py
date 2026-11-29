@@ -145,7 +145,7 @@ Your report must include:
 13. false_positive_likelihood: LOW/MEDIUM/HIGH.
 
 Also include:
-- report_id: Generate a unique ID in format "RPT-YYYYMMDD-XXXX" (use current UTC date).
+- report_id: any placeholder string (it is replaced automatically).
 - thread_id: "{thread_id}"
 
 Use the exact field names and types from the SOCReport schema."""

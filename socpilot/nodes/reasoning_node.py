@@ -15,10 +15,9 @@ Design choices:
 
 from __future__ import annotations
 
-import json
 import logging
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 from langchain_groq import ChatGroq
@@ -70,7 +69,7 @@ def _build_fallback_report(state: SOCAgentState, error_msg: str) -> SOCReport:
     """
     iocs: ExtractedIoCs = state.get("iocs") or ExtractedIoCs()
     thread_id = state.get("thread_id", "default")
-    report_id = f"RPT-{datetime.utcnow().strftime('%Y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
+    report_id = f"RPT-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
 
     # Calculate a basic risk score from tool results
     risk_score = _calculate_basic_risk_score(state)
@@ -291,10 +290,11 @@ async def reasoning_node(state: SOCAgentState) -> Dict[str, Any]:
             )
             report = report.model_copy(update={"severity": computed_severity})
 
-        # Ensure report_id and thread_id are set
-        if not report.report_id or report.report_id == "string":
-            new_id = f"RPT-{datetime.utcnow().strftime('%Y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
-            report = report.model_copy(update={"report_id": new_id})
+        # The report ID is always generated here. LLMs return made-up or repeated IDs
+        # (e.g. "RPT-20240416-1234"), and the ID is also the key of the incident in
+        # long-term memory, so a repeated ID silently overwrote earlier incidents.
+        new_id = f"RPT-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
+        report = report.model_copy(update={"report_id": new_id})
 
         thread_id = state.get("thread_id", "default")
         if report.thread_id != thread_id:

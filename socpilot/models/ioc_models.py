@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Optional
 
 from pydantic import BaseModel, Field
@@ -166,6 +166,6 @@ class AlertMetadata(BaseModel):
         description="Primary affected hostname.",
     )
     ingestion_time: datetime = Field(
-        default_factory=datetime.utcnow,
+        default_factory=lambda: datetime.now(timezone.utc),
         description="UTC timestamp when SOCPilot received this alert.",
     )

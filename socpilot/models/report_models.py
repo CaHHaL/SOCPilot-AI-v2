@@ -7,7 +7,7 @@ All fields are typed; the report is serialisable to both JSON and Markdown.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Dict, List, Optional
 
@@ -146,7 +146,7 @@ class SOCReport(BaseModel):
     # ── Identity ──────────────────────────────────────────────────────────────
     report_id: str = Field(description="Unique report identifier (UUID).")
     investigation_timestamp: datetime = Field(
-        default_factory=datetime.utcnow,
+        default_factory=lambda: datetime.now(timezone.utc),
         description="UTC timestamp of the investigation.",
     )
     thread_id: str = Field(

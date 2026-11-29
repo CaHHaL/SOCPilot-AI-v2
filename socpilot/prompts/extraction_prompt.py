@@ -14,7 +14,7 @@ Design rationale:
 from __future__ import annotations
 
 import re
-from typing import List, Tuple
+from typing import List
 
 from langchain_core.messages import HumanMessage, SystemMessage
 

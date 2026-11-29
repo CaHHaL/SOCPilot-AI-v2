@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from langchain_groq import ChatGroq
@@ -182,7 +182,7 @@ def _infer_alert_metadata(raw_alert: str, iocs: ExtractedIoCs) -> AlertMetadata:
         alert_name=alert_name,
         hostname=hostname,
         source=source,
-        ingestion_time=datetime.utcnow(),
+        ingestion_time=datetime.now(timezone.utc),
     )
 
 

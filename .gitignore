@@ -8,10 +8,10 @@ env/
 .env
 
 # ChromaDB
-chroma_db/
+/chroma_db/
 
-# Reports
-reports/
+# Generated investigation reports (NOT socpilot/reports, which holds the template)
+/reports/
 
 # Test files
 my_alert.txt
@@ -24,6 +24,7 @@ terraform/terraform.tfvars
 terraform/crash.log
 
 # Misc
+_backup_*/
 tests/_reports/
 .pytest_cache/
 .ruff_cache/

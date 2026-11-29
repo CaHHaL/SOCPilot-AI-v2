@@ -14,10 +14,8 @@ Responsibilities:
 
 from __future__ import annotations
 
-import json
 import logging
-import os
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict
 
@@ -121,7 +119,7 @@ async def report_node(state: SOCAgentState) -> Dict[str, Any]:
     # Ensure reports directory exists
     settings.reports_path.mkdir(parents=True, exist_ok=True)
     
-    timestamp_str = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    timestamp_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     base_filename = f"{report.report_id}_{timestamp_str}"
     
     # ── Write JSON ────────────────────────────────────────────────────────────

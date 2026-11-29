@@ -8,7 +8,6 @@ Opens the dashboard at http://localhost:8080
 """
 import os
 import sys
-import subprocess
 import time
 import webbrowser
 from pathlib import Path
@@ -29,14 +28,13 @@ print("📊 Reports directory:", ROOT / "reports")
 print("🌐 Dashboard URL: http://localhost:8080")
 print()
 
-# Check/install dependencies
-required = ["fastapi", "uvicorn"]
-for pkg in required:
-    try:
-        __import__(pkg.replace("-", "_"))
-    except ImportError:
-        print(f"📦 Installing {pkg}...")
-        subprocess.check_call([sys.executable, "-m", "pip", "install", pkg])
+# Dependencies must be installed beforehand (pip install -r requirements.txt).
+# Installing packages automatically at start-up was removed: it hides problems and is unsafe.
+try:
+    import fastapi  # noqa: F401
+    import uvicorn  # noqa: F401
+except ImportError:
+    sys.exit("Missing dependencies. Run:  pip install -r requirements.txt")
 
 print("✅ All dependencies available")
 print()
