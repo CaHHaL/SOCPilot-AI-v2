@@ -230,14 +230,6 @@ class ChromaLongTermMemory:
             return results["documents"][0]
         return []
 
-    def get_knowledge_collection(self) -> Collection:
-        """Return the raw ChromaDB knowledge_base collection (for LangChain retriever)."""
-        return self._knowledge_base
-
-    @property
-    def incident_count(self) -> int:
-        return self._incidents.count()
-
     @property
     def knowledge_count(self) -> int:
         return self._knowledge_base.count()

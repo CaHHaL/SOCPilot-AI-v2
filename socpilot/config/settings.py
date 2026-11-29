@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -157,21 +157,6 @@ class AppSettings(BaseSettings):
     def webhook_token(self) -> str:
         """Webhook token, or '' when unset / still a template placeholder."""
         return self.wazuh_webhook_token if _is_real_secret(self.wazuh_webhook_token) else ""
-
-    @field_validator("groq_model")
-    @classmethod
-    def validate_model(cls, v: str) -> str:
-        known_models = {
-            "llama-3.3-70b-versatile",
-            "llama-3.1-8b-instant",
-            "llama-3.1-70b-versatile",
-            "mixtral-8x7b-32768",
-            "gemma2-9b-it",
-        }
-        if v not in known_models:
-            # Allow unknown models — Groq may add new ones
-            pass
-        return v
 
 
 # ── Singleton ─────────────────────────────────────────────────────────────────

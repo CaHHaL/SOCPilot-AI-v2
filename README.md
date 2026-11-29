@@ -96,7 +96,5 @@ pytest tests -q
 | [docs/jenkins.md](docs/jenkins.md) | Set up and use the CI/CD pipeline |
 | [docs/wazuh_setup.md](docs/wazuh_setup.md) | Connect a Wazuh manager |
 | [project_documentation.md](project_documentation.md) | Overview, design decisions and viva talking points |
-| [docs/report/](docs/report/) | Project report (Word and PDF) |
-
-More background: [docs/full-reference.md](docs/full-reference.md) (original deep-dive),
-[docs/wazuh_setup.md](docs/wazuh_setup.md) (Wazuh integration).
+| [docs/devops-workflow.md](docs/devops-workflow.md) | **How the whole DevOps architecture works** (Docker, Jenkins, Terraform, Kubernetes), with a code walkthrough |
+| [docs/report/](docs/report/) | Project report (Word, PDF) and the DevOps presentation |

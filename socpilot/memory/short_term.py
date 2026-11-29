@@ -53,18 +53,3 @@ def build_config(thread_id: str) -> Dict[str, Any]:
             "thread_id": thread_id,
         }
     }
-
-
-def reset_thread(thread_id: str) -> None:
-    """
-    Clear the checkpoint for a given thread (start fresh).
-
-    Useful for testing or when you want to reset a session.
-
-    Args:
-        thread_id: The thread whose memory should be cleared.
-    """
-    checkpointer = get_checkpointer()
-    # MemorySaver stores data in .storage dict keyed by thread_id
-    if hasattr(checkpointer, "storage") and thread_id in checkpointer.storage:
-        del checkpointer.storage[thread_id]

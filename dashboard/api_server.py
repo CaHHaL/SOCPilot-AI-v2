@@ -7,9 +7,8 @@ frontend dashboard. Completely independent from siem_server.py.
 Port: 8080 (SIEM server runs on 8000)
 
 Usage:
-  python dashboard/start_dashboard.py
-  OR directly:
   uvicorn dashboard.api_server:app --host 0.0.0.0 --port 8080
+  (or run the whole stack with `docker compose up`)
 """
 
 from __future__ import annotations
