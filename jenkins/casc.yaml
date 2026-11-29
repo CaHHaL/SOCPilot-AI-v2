@@ -42,7 +42,7 @@ credentials:
               password: "${GITHUB_TOKEN:-unused}"
 
 jobs:
-  - script: >
+  - script: |
       def repo = System.getenv('REPO_URL') ?: 'https://github.com/CaHHaL/SOCPilot-AI-v2.git';
       def repoBranch = System.getenv('REPO_BRANCH') ?: 'main';
       def token = System.getenv('GITHUB_TOKEN');
@@ -67,5 +67,5 @@ jobs:
             lightweight(false);
           }
         }
-      }
+      };
       queue('socpilot');
